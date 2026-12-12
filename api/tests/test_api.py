@@ -213,6 +213,7 @@ def test_council_accepts_ephemeral_groq_byok_and_participant_preferences(monkeyp
     assert provider["api_key"] == "user-secret"
     assert provider["base_url"] == "https://api.groq.com/openai/v1"
     assert provider["role"] == "Skeptic"
+    assert "user-secret" not in response.text
 
 
 def test_council_ignores_unknown_byok_vendor_and_does_not_accept_client_base_url(monkeypatch):
