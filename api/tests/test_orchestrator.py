@@ -53,7 +53,7 @@ def test_each_model_sees_every_reply_before_its_turn(monkeypatch):
     assert sum(1 for item in observed[3][1] if item["role"] == "assistant") == 3
 
 
-def test_synthesis_mode_emits_a_chair_summary(monkeypatch):
+def test_legacy_synthesis_mode_uses_the_configured_round_summary(monkeypatch):
     calls = []
 
     async def fake_complete(provider, messages, max_tokens):
@@ -78,15 +78,16 @@ def test_synthesis_mode_emits_a_chair_summary(monkeypatch):
         ]
 
     events = asyncio.run(collect())
-    synthesis = [event for event in events if event["type"] == "synthesis"]
-    assert len(synthesis) == 1
-    assert synthesis[0]["model_name"] == "Model Two"
-    assert len(calls) == 4  # two member replies, one round summary, one final decision synthesis
+    assert not any(event["type"] == "synthesis" for event in events)
+    summaries = [event for event in events if event["type"] == "round_summary"]
+    assert len(summaries) == 1
+    assert summaries[0]["model_name"] == "Model Two"
+    assert len(calls) == 3  # two member replies and one configured round summary
     assert any("[Model One]: Output by Model One" in item["content"] for item in calls[-1][1])
 
 
 
-def test_open_council_always_emits_final_synthesis(monkeypatch):
+def test_open_council_does_not_emit_an_unrequested_final_synthesis(monkeypatch):
     calls = []
 
     async def fake_complete(provider, messages, max_tokens):
@@ -110,10 +111,9 @@ def test_open_council_always_emits_final_synthesis(monkeypatch):
 
     events = asyncio.run(collect())
     assert [event["type"] for event in events] == [
-        "session_started", "message", "synthesis", "session_finished"
+        "session_started", "message", "session_finished"
     ]
-    assert len(calls) == 2
-    assert "strongest objection" in calls[-1][-1]["content"].lower()
+    assert len(calls) == 1
 
 def test_explicit_one_sentence_request_uses_concise_instructions():
     assert orchestrator._is_concise_request("In one short sentence define success")
@@ -136,7 +136,7 @@ def test_normal_prompt_keeps_standard_response_format():
     assert "roughly 600 tokens" in prompt
 
 
-def test_concise_request_is_enforced_for_members_and_synthesis(monkeypatch):
+def test_concise_request_is_enforced_for_members_without_extra_summary(monkeypatch):
     calls = []
 
     async def fake_complete(provider, messages, max_tokens):
@@ -159,9 +159,9 @@ def test_concise_request_is_enforced_for_members_and_synthesis(monkeypatch):
 
     events = asyncio.run(collect())
     messages = [event for event in events if event["type"] == "message"]
-    synthesis = [event for event in events if event["type"] == "synthesis"]
     assert messages[0]["content"] == "First sentence."
-    assert synthesis[0]["content"] == "First sentence."
+    assert not any(event["type"] in {"synthesis", "round_summary"} for event in events)
+    assert len(calls) == 1
     assert all(call[2] == 420 for call in calls)
     assert all("exactly one short sentence" in call[1].lower() for call in calls)
 
@@ -191,7 +191,7 @@ def test_round_guidance_has_distinct_open_challenge_and_final_phases():
     opening = orchestrator._round_guidance(1, 3)
     challenge = orchestrator._round_guidance(2, 3)
     final = orchestrator._round_guidance(3, 3)
-    assert "INDEPENDENT OPENING" in opening
+    assert "OPENING TURN" in opening
     assert "specific claim" in challenge
     assert "genuinely new contribution" in challenge
     assert "REVISE AND RULE" in final
@@ -236,8 +236,8 @@ def test_each_round_receives_its_own_phase_prompt(monkeypatch):
 
     events = asyncio.run(collect())
     assert [event["round"] for event in events if event["type"] == "message"] == [1, 2, 3]
-    model_prompts = [prompt for prompt in prompts if "INDEPENDENT OPENING" in prompt or "CHALLENGE ROUND" in prompt or "FINAL ROUND" in prompt]
-    assert "INDEPENDENT OPENING" in model_prompts[0]
+    model_prompts = [prompt for prompt in prompts if "OPENING TURN" in prompt or "CHALLENGE ROUND" in prompt or "FINAL ROUND" in prompt]
+    assert "OPENING TURN" in model_prompts[0]
     assert "CHALLENGE ROUND" in model_prompts[1]
     assert "FINAL ROUND" in model_prompts[2]
 
@@ -347,7 +347,7 @@ def test_round_summary_uses_moderator_and_emits_five_bucket_instruction(monkeypa
     summary = next(event for event in events if event["type"] == "round_summary")
     assert summary["model_id"] == "two"
     assert summary["round"] == 1
-    assert "Agreements; Disagreements; Evidence; Unresolved Questions; Next Steps" in calls[-2][1]
+    assert "Agreements; Disagreements; Evidence; Unresolved Questions; Next Steps" in calls[-1][1]
     assert calls[-1][2] == 600
 
 
@@ -376,7 +376,7 @@ def test_auto_summary_can_be_disabled_without_extra_moderator_call(monkeypatch):
     events = asyncio.run(collect())
     assert len([event for event in events if event["type"] == "message"]) == 2
     assert not any(event["type"] in {"round_summary", "summary_error"} for event in events)
-    assert len(calls) == 3  # two member replies plus the mandatory final synthesis
+    assert len(calls) == 2  # one member reply in each round; no moderator call
 
 
 def test_response_length_setting_changes_model_instruction():
