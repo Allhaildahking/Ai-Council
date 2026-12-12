@@ -543,3 +543,20 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
 .composer-controls .btn-primary:disabled{cursor:not-allowed;opacity:.42;filter:saturate(.55);box-shadow:none}
 @media(max-width:767px){.composer-controls .btn-primary{width:44px;height:44px;min-width:44px}.composer-controls .btn-primary svg{width:19px;height:19px}}
 @media(prefers-reduced-motion:reduce){.composer-controls .btn-primary{transition:none}}
+
+
+/* Group info roster and overview */
+.group-info-overview{display:flex;align-items:center;gap:11px;padding:13px 12px;margin:12px 0 17px;border:1px solid var(--line);border-radius:11px;background:linear-gradient(135deg,rgba(39,112,91,.16),rgba(19,28,43,.72))}
+.group-info-overview-icon{width:34px;height:34px;flex:none;display:grid;place-items:center;border:1px solid rgba(104,190,157,.22);border-radius:9px;background:rgba(35,119,91,.16);color:#8ed2b2}
+.group-info-overview strong{display:block;color:#e5edf7;font-size:12px;font-weight:650;letter-spacing:.1px}
+.group-info-overview span{display:block;margin-top:4px;color:#91a0b5;font-size:10px}
+.right-rail .side-section:first-of-type .section-title{margin-top:5px;margin-bottom:10px}
+.right-rail .participant-config{gap:10px;padding:12px 2px}
+.right-rail .participant-info select{max-width:none;width:100%;min-height:30px}
+.right-rail .participant-config .avatar{width:32px;height:32px;border-radius:10px;flex:none}
+.right-rail .participant-config .switch{margin-left:3px}
+@media(max-width:767px){
+ .group-info-overview{margin-top:10px}
+ .right-rail .participant-config{padding:13px 2px}
+ .right-rail .participant-info select{font-size:10px;min-height:34px}
+}
