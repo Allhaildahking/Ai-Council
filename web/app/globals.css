@@ -506,3 +506,22 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
 .composer-controls .round-control{display:none}
 .composer-controls .btn-primary,.composer-controls .btn-danger{width:42px;height:42px;min-width:42px;border-radius:50%;padding:0;display:grid;place-items:center;font-size:0}
 @media(max-width:767px){.composer-dock{gap:7px;padding:8px 9px calc(9px + env(safe-area-inset-bottom))}.composer-dock textarea{min-height:42px;max-height:120px;padding:11px 14px;font-size:13px}.composer-controls .btn-primary,.composer-controls .btn-danger{width:39px;height:39px;min-width:39px}.chat-recap{max-width:94%;margin:8px auto 12px}.chat-recap[open]{width:94%}}
+
+
+/* Responsive navigation drawers: keep the chat visible behind a dismissible panel. */
+.drawer-heading{display:none}
+.drawer-close{display:inline-grid;place-items:center;width:34px;height:34px;border:1px solid rgba(255,255,255,.1);border-radius:9px;background:#1a2923;color:#d9e7df}
+.drawer-backdrop{display:none}
+@media(max-width:1100px){
+  .right-rail.inspector-open{display:block;position:fixed;z-index:31;top:58px;right:0;bottom:0;width:min(360px,88vw);padding:16px;overflow-y:auto;box-shadow:-18px 0 45px rgba(0,0,0,.38);border-left:1px solid rgba(255,255,255,.1)}
+  .right-rail.inspector-open .drawer-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;color:#e5eee9;font-size:13px}
+  .drawer-backdrop{display:block;position:fixed;inset:58px 0 0;border:0;border-radius:0;background:rgba(0,0,0,.56);z-index:30}
+}
+@media(max-width:767px){
+  .left-rail.mobile-open{display:flex;position:fixed;z-index:31;top:54px;left:0;bottom:0;width:min(340px,88vw);padding:13px 14px calc(18px + env(safe-area-inset-bottom));overflow-y:auto;box-shadow:18px 0 45px rgba(0,0,0,.4);border-right:1px solid rgba(255,255,255,.1)}
+  .left-rail.mobile-open .drawer-heading{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;padding:4px 2px 12px;border-bottom:1px solid rgba(255,255,255,.08);color:#e5eee9;font-size:13px}
+  .right-rail.inspector-open{top:54px;width:min(380px,92vw);padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+  .right-rail.inspector-open .drawer-heading{margin-bottom:14px}
+  .drawer-backdrop{inset:54px 0 0}
+  .mobile-menu[aria-expanded="true"]{color:#20a884}
+}
