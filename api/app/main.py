@@ -12,6 +12,7 @@ from uuid import UUID
 import httpx
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -33,6 +34,21 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def sanitized_validation_error_handler(request: Request, exc: RequestValidationError):
+    # FastAPI's default validation response includes rejected input values.
+    # Never echo request bodies: they may contain provider API keys or user content.
+    safe_errors = [
+        {
+            "loc": error.get("loc", []),
+            "msg": error.get("msg", "Invalid request."),
+            "type": error.get("type", "value_error"),
+        }
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": safe_errors})
 origins = [item.strip() for item in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if item.strip()]
 app.add_middleware(
     CORSMiddleware,
