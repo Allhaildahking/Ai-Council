@@ -38,7 +38,7 @@ def _clean_visible_answer(content: str, speaker: str) -> str:
         expected = speaker.strip().lower()
         role_words = ("moderator", "generalist", "skeptic", "strategist", "scriptwriter", "code auditor", "risk manager", "researcher")
         foreign_model_tag = bool(re.match(
-            r"^(?:claude|anthropic|chatgpt|gpt(?:[-\\s]|$)|gemini|llama|deepseek|mistral|qwen|command-r|copilot)(?:[\\w .:/-]*)(?:-ish)?$",
+            r"^(?:claude|anthropic|chatgpt|gpt|gemini|llama|deepseek|mistral|qwen|command-r|copilot)(?:\b|[- ])",
             label,
             flags=re.IGNORECASE,
         ))
