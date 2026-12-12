@@ -63,6 +63,13 @@ Provider calls are sequential by design so later members see earlier replies. Th
 
 Automated web build checks do not replace interaction testing on real mobile browsers. Drawer layering, keyboard behavior, safe-area spacing, and long-response scrolling should still be exercised on an Android device.
 
+## Repository governance status
+
+- The full-history Gitleaks scan passed on this change.
+- CodeQL static analysis passed on this change.
+- API regression tests, dependency audit, and web production build passed on this change.
+- GitHub repository rulesets currently return an empty list. The connected GitHub integration cannot read the classic `main` branch-protection endpoint (HTTP 403), and no branch-protection write capability is available in this session. Therefore required reviews, required status checks, and force-push restrictions are **not verified or enabled by this audit**. A repository administrator must configure them in GitHub Settings → Branches (or add a repository ruleset).
+
 ## Verification boundary
 
 This is a repository/code audit, not a penetration test or a claim that every production control has been exercised. The BYOK regression tests are included in this change and should pass in CI before merge. No real provider key was used, no billable provider request was made, and no privileged tool action was executed. Production multi-instance rate limiting, provider failover under live quota pressure, and physical-device rendering remain unverified.
