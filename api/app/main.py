@@ -14,7 +14,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.approvals import ApprovalError, ApprovalStorageError, approval_store
 from app.auth import require_user
@@ -183,6 +183,45 @@ def require_gateway(request: Request):
     if not secrets.compare_digest(supplied, expected):
         raise HTTPException(status_code=401, detail="Invalid gateway credentials.")
 
+BYOK_DEFAULT_MODELS = {
+    "groq": "openai/gpt-oss-20b",
+    "google": "gemini-3.1-flash-lite",
+    "openrouter": "openrouter/free",
+    "cloudflare": "@cf/meta/llama-3.1-8b-instruct-fast",
+}
+
+
+class BYOKProviderRequest(BaseModel):
+    # Client keys are request-scoped only. Never persist or log this model.
+    model_config = ConfigDict(extra="forbid")
+    id: str | None = Field(default=None, max_length=96, pattern=r"^byok-(groq|google|openrouter|cloudflare)-[A-Za-z0-9_-]{1,64}$")
+    vendor: Literal["groq", "google", "openrouter", "cloudflare"]
+    api_key: str = Field(min_length=1, max_length=512)
+    model: str | None = Field(default=None, max_length=160)
+    account_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("api_key")
+    @classmethod
+    def trim_api_key(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Provider API key must not be blank.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_provider_route(self):
+        if self.id and not self.id.startswith(f"byok-{self.vendor}-"):
+            raise ValueError("Provider ID must match its vendor.")
+        if self.model and self.model.strip() != BYOK_DEFAULT_MODELS[self.vendor]:
+            raise ValueError("This provider model is not enabled for BYOK.")
+        if self.vendor == "cloudflare":
+            if not self.account_id or not self.account_id.isalnum():
+                raise ValueError("A valid Cloudflare account ID is required.")
+        elif self.account_id:
+            raise ValueError("Account ID is only supported for Cloudflare.")
+        return self
+
+
 class CouncilRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     # roundtable and synthesis remain accepted for backwards compatibility.
@@ -191,10 +230,10 @@ class CouncilRequest(BaseModel):
     round_offset: int = Field(default=0, ge=0, le=4)
     prior_context: list[dict[str, str]] = Field(default_factory=list, max_length=32)
     max_tokens_per_model: int = Field(default=600, ge=64, le=1200)
-    user_providers: list[dict[str, str]] = Field(default_factory=list, max_length=4)
-    active_provider_ids: list[str] | None = None
-    provider_roles: dict[str, str] = Field(default_factory=dict)
-    pinned_models: dict[str, str] = Field(default_factory=dict)
+    user_providers: list[BYOKProviderRequest] = Field(default_factory=list, max_length=4)
+    active_provider_ids: list[str] | None = Field(default=None, max_length=9)
+    provider_roles: dict[str, str] = Field(default_factory=dict, max_length=9)
+    pinned_models: dict[str, str] = Field(default_factory=dict, max_length=9)
     auto_summary: bool = Field(default=True)
 
     @field_validator("prompt")
@@ -204,6 +243,13 @@ class CouncilRequest(BaseModel):
         if not cleaned:
             raise ValueError("Prompt must contain non-whitespace text.")
         return cleaned
+
+    @model_validator(mode="after")
+    def byok_provider_ids_must_be_unique(self):
+        ids = [provider.id for provider in self.user_providers if provider.id]
+        if len(ids) != len(set(ids)):
+            raise ValueError("BYOK provider IDs must be unique.")
+        return self
 
 
 class ApprovalCreateRequest(BaseModel):
@@ -590,31 +636,24 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
     providers = configured_providers()[:5]
     allowed_roles = {"Generalist", "Skeptic", "Strategist", "Scriptwriter", "Code Auditor", "Risk Manager", "Researcher", "Moderator"}
     allowed_vendors = {
-        "groq": ("https://api.groq.com/openai/v1", "GPT OSS 20B via Groq", "openai/gpt-oss-20b"),
-        "google": ("https://generativelanguage.googleapis.com/v1beta/openai", "Gemini Flash via Google AI Studio", "gemini-3.1-flash-lite"),
-        "openrouter": ("https://openrouter.ai/api/v1", "OpenRouter Free", "openrouter/free"),
-        "cloudflare": (None, "Llama via Cloudflare Workers AI", "@cf/meta/llama-3.1-8b-instruct-fast"),
+        "groq": ("https://api.groq.com/openai/v1", "GPT OSS 20B via Groq"),
+        "google": ("https://generativelanguage.googleapis.com/v1beta/openai", "Gemini Flash via Google AI Studio"),
+        "openrouter": ("https://openrouter.ai/api/v1", "OpenRouter Free"),
+        "cloudflare": (None, "Llama via Cloudflare Workers AI"),
     }
     for index, item in enumerate(request.user_providers):
-        vendor = item.get("vendor", "").lower()
-        if vendor not in allowed_vendors:
-            continue
-        api_key = item.get("api_key", "").strip()
-        if not api_key or len(api_key) > 512:
-            continue
-        base_url, default_name, default_model = allowed_vendors[vendor]
+        vendor = item.vendor
+        base_url, default_name = allowed_vendors[vendor]
         if vendor == "cloudflare":
-            account_id = item.get("account_id", "").strip()
-            if not account_id or not account_id.isalnum() or len(account_id) > 64:
-                continue
+            account_id = item.account_id or ""
             base_url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
-        model = item.get("model", default_model).strip()[:160]
+        provider_id = item.id or f"byok-{vendor}-{index}"
         providers.append({
-            "id": item.get("id", f"byok-{vendor}-{index}") if item.get("id", f"byok-{vendor}-{index}").startswith(f"byok-{vendor}-") and len(item.get("id", "")) <= 96 else f"byok-{vendor}-{index}",
+            "id": provider_id,
             "name": default_name,
             "base_url": base_url,
-            "api_key": api_key,
-            "model": model or default_model,
+            "api_key": item.api_key,
+            "model": item.model or BYOK_DEFAULT_MODELS[vendor],
             "fallback_models": [],
         })
     if request.active_provider_ids is not None:
