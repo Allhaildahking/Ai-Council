@@ -525,3 +525,21 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
   .drawer-backdrop{inset:54px 0 0}
   .mobile-menu[aria-expanded="true"]{color:#20a884}
 }
+
+/* Composer send action: deliberate, tactile, and consistent with the group-chat palette. */
+.composer-controls .btn-primary{
+  position:relative;isolation:isolate;display:grid;place-items:center;
+  width:46px;height:46px;min-width:46px;padding:0;
+  border:1px solid rgba(115,236,195,.72);border-radius:50%;
+  background:linear-gradient(145deg,#29bd96 0%,#13866c 100%);
+  color:#f4fffb;
+  box-shadow:0 4px 13px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.22),0 0 0 3px rgba(32,168,132,.09);
+  transition:transform .16s ease,filter .16s ease,box-shadow .16s ease,opacity .16s ease;
+}
+.composer-controls .btn-primary svg{width:19px;height:19px;stroke-width:2.2}
+.composer-controls .btn-primary:hover:not(:disabled){filter:brightness(1.09);transform:translateY(-1px);box-shadow:0 6px 17px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.25),0 0 0 4px rgba(32,168,132,.12)}
+.composer-controls .btn-primary:active:not(:disabled){transform:scale(.94);filter:brightness(.98)}
+.composer-controls .btn-primary:focus-visible{outline:2px solid #9debd0;outline-offset:3px}
+.composer-controls .btn-primary:disabled{cursor:not-allowed;opacity:.42;filter:saturate(.55);box-shadow:none}
+@media(max-width:767px){.composer-controls .btn-primary{width:44px;height:44px;min-width:44px}.composer-controls .btn-primary svg{width:19px;height:19px}}
+@media(prefers-reduced-motion:reduce){.composer-controls .btn-primary{transition:none}}
