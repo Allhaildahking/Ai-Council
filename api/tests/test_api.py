@@ -627,3 +627,44 @@ def test_trading_contract_requires_positive_limit_price_and_separates_market_ord
             "trading.order.submit",
             {**base, "order_type": "market", "price": "50000"},
         )
+
+
+def test_council_web_search_injects_sources_and_emits_source_event(monkeypatch):
+    monkeypatch.setattr(main, "configured_providers", lambda: [
+        {"id": "alpha", "name": "Alpha", "model": "alpha-v1"}
+    ])
+    async def fake_search(query, limit=5):
+        assert query == "latest AI news"
+        assert limit == 5
+        return [{"title": "Example report", "url": "https://example.com/report", "snippet": "A current report."}]
+    observed = {}
+    async def fake_run_council(**kwargs):
+        observed["sources"] = kwargs.get("web_sources")
+        yield {"type": "session_started", "models": ["Alpha"]}
+        if kwargs.get("web_sources"):
+            yield {"type": "web_sources", "sources": kwargs["web_sources"]}
+        yield {"type": "session_finished"}
+    monkeypatch.setattr(main, "search_web", fake_search)
+    monkeypatch.setattr(main, "run_council", fake_run_council)
+    response = TestClient(main.app).post("/api/v1/council", json={
+        "prompt": "latest AI news", "web_search": True,
+    })
+    assert response.status_code == 200
+    assert observed["sources"][0]["url"] == "https://example.com/report"
+    assert '"type": "web_sources"' in response.text
+
+
+def test_council_web_search_disabled_does_not_call_search(monkeypatch):
+    monkeypatch.setattr(main, "configured_providers", lambda: [
+        {"id": "alpha", "name": "Alpha", "model": "alpha-v1"}
+    ])
+    async def fail_search(*args, **kwargs):
+        raise AssertionError("Search should remain off by default")
+    async def fake_run_council(**kwargs):
+        assert kwargs.get("web_sources") == []
+        yield {"type": "session_started", "models": ["Alpha"]}
+        yield {"type": "session_finished"}
+    monkeypatch.setattr(main, "search_web", fail_search)
+    monkeypatch.setattr(main, "run_council", fake_run_council)
+    response = TestClient(main.app).post("/api/v1/council", json={"prompt": "hello"})
+    assert response.status_code == 200
