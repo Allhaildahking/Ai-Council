@@ -65,3 +65,70 @@
 @media(prefers-reduced-motion:reduce){
   .left-rail .new-session,.chat-group-header .session-actions>.btn-quiet:has(svg.lucide-plus){transition:none}
 }
+
+/* Mobile group header: one clear row, no competing controls. */
+@media(max-width:767px){
+  .chat-group-header{
+    display:flex;
+    flex-wrap:nowrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    min-width:0;
+    height:62px;
+    min-height:62px;
+    padding:7px 12px;
+  }
+  .chat-group-header .session-heading{
+    display:flex;
+    flex:1 1 auto;
+    min-width:0;
+    width:auto;
+    gap:9px;
+  }
+  .chat-group-header .group-heading-copy{
+    flex:1 1 auto;
+    min-width:0;
+  }
+  .chat-group-header .group-heading-copy h1{
+    white-space:nowrap;
+    line-height:1.2;
+  }
+  .chat-group-header .group-heading-copy p{
+    max-width:100%;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .chat-group-header .session-actions{
+    display:flex;
+    flex:0 0 auto;
+    align-items:center;
+    gap:6px;
+    min-width:0;
+  }
+  .chat-group-header .session-actions .inline-mode{
+    display:none;
+  }
+  .chat-group-header .session-actions>.btn-quiet:has(svg.lucide-plus){
+    display:none;
+  }
+  .chat-group-header .session-actions .group-info-button{
+    display:grid;
+    place-items:center;
+    flex:0 0 38px;
+    width:38px;
+    height:38px;
+    min-width:38px;
+    padding:0;
+    font-size:0;
+  }
+  .chat-group-header .session-actions .group-info-button svg{
+    width:17px;
+    height:17px;
+  }
+  .chat-group-header .session-actions .btn-danger{
+    min-height:36px;
+    white-space:nowrap;
+  }
+}
