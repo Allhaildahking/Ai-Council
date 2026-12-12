@@ -28,7 +28,7 @@ This pass found and addressed one concrete API hardening gap in BYOK provider in
 - Validates Cloudflare account IDs and provider/vendor ID consistency.
 - Rejects duplicate provider IDs, including collisions with generated IDs.
 - Normalizes API keys and model names before use.
-- Added regression tests for unapproved models, unknown vendors, custom routing fields, mismatched IDs, duplicate IDs, and ensuring BYOK secrets are not included in streamed output.
+- Added regression tests for unapproved models, unknown vendors, custom routing fields, mismatched IDs, duplicate IDs, and ensuring BYOK secrets are not included in streamed output or rejected-request validation errors.
 
 BYOK keys remain request-scoped in the application code; they are not added to durable session records.
 
@@ -40,6 +40,7 @@ BYOK keys remain request-scoped in the application code; they are not added to d
 - Client-supplied assistant history is discarded before orchestration.
 - Shared Upstash rate limiting uses an atomic Redis script and fails closed if configured Redis is unavailable.
 - The Next.js proxy enforces JSON content type and a 256 KB request-body limit.
+- API validation errors omit rejected input values and exception context, preventing accidental reflection of BYOK keys or user-submitted content.
 - Provider endpoints are selected server-side; client BYOK entries cannot supply arbitrary provider URLs.
 - Tool adapters remain disabled. Approval records do not themselves execute actions.
 - API docs and OpenAPI are disabled in the FastAPI application configuration and covered by a regression test.
