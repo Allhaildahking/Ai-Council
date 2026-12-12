@@ -1,0 +1,67 @@
+/* Session creation controls: clear hierarchy, consistent spacing and touch targets. */
+.left-rail .new-session{
+  width:100%;
+  min-height:46px;
+  height:auto;
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:10px;
+  padding:8px 12px;
+  border:1px solid rgba(32,168,132,.3);
+  border-radius:11px;
+  background:linear-gradient(135deg,rgba(32,168,132,.17),rgba(27,51,42,.92));
+  color:#d8f3e7;
+  font-size:11px;
+  font-weight:650;
+  letter-spacing:.12px;
+  line-height:1.25;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 5px 16px rgba(0,0,0,.12);
+  transition:background .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease;
+}
+.left-rail .new-session svg{
+  width:25px;
+  height:25px;
+  flex:none;
+  padding:5px;
+  border:1px solid rgba(105,218,177,.19);
+  border-radius:8px;
+  background:rgba(32,168,132,.15);
+  color:#78d9b5;
+}
+.left-rail .new-session:hover{
+  border-color:rgba(64,204,157,.52);
+  background:linear-gradient(135deg,rgba(32,168,132,.25),rgba(27,59,47,.98));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.2);
+  transform:translateY(-1px);
+}
+.left-rail .new-session:active{transform:translateY(0);box-shadow:none}
+.left-rail .new-session:focus-visible{
+  outline:2px solid rgba(105,218,177,.8);
+  outline-offset:3px;
+}
+.chat-group-header .session-actions>.btn-quiet:has(svg.lucide-plus){
+  min-height:35px;
+  padding:7px 12px;
+  border:1px solid rgba(32,168,132,.28);
+  border-radius:9px;
+  background:rgba(32,168,132,.12);
+  color:#c8ecdc;
+  font-size:10px;
+  font-weight:600;
+  white-space:nowrap;
+  transition:background .18s ease,border-color .18s ease,transform .18s ease;
+}
+.chat-group-header .session-actions>.btn-quiet:has(svg.lucide-plus):hover{
+  border-color:rgba(64,204,157,.5);
+  background:rgba(32,168,132,.2);
+  transform:translateY(-1px);
+}
+.chat-group-header .session-actions>.btn-quiet:has(svg.lucide-plus):active{transform:translateY(0)}
+@media(max-width:767px){
+  .left-rail.mobile-open .new-session{min-height:48px;padding:9px 12px;font-size:12px}
+  .chat-group-header .session-actions>.btn-quiet:has(svg.lucide-plus){min-height:32px;padding:6px 9px;border-radius:8px;font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){
+  .left-rail .new-session,.chat-group-header .session-actions>.btn-quiet:has(svg.lucide-plus){transition:none}
+}
