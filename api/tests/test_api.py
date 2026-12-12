@@ -213,6 +213,7 @@ def test_council_accepts_ephemeral_groq_byok_and_participant_preferences(monkeyp
     assert provider["api_key"] == "user-secret"
     assert provider["base_url"] == "https://api.groq.com/openai/v1"
     assert provider["role"] == "Skeptic"
+    assert "user-secret" not in response.text
 
 
 def test_council_ignores_unknown_byok_vendor_and_does_not_accept_client_base_url(monkeypatch):
@@ -228,7 +229,83 @@ def test_council_ignores_unknown_byok_vendor_and_does_not_accept_client_base_url
             }],
         },
     )
-    assert response.status_code == 503
+    assert response.status_code == 422
+
+
+def test_byok_rejects_unapproved_model_and_extra_routing_fields():
+    client = TestClient(main.app)
+    wrong_model = client.post(
+        "/api/v1/council",
+        json={
+            "prompt": "Test model allowlist",
+            "user_providers": [{
+                "vendor": "groq",
+                "api_key": "secret",
+                "model": "some-expensive-model",
+            }],
+        },
+    )
+    assert wrong_model.status_code == 422
+
+    custom_route = client.post(
+        "/api/v1/council",
+        json={
+            "prompt": "Test custom route",
+            "user_providers": [{
+                "vendor": "groq",
+                "api_key": "secret",
+                "base_url": "http://127.0.0.1:8080",
+            }],
+        },
+    )
+    assert custom_route.status_code == 422
+
+
+def test_validation_errors_never_echo_provider_api_keys():
+    client = TestClient(main.app)
+    secret = "private-provider-key-do-not-reflect"
+    response = client.post(
+        "/api/v1/council",
+        json={
+            "prompt": "Test secret redaction",
+            "user_providers": [{
+                "id": "byok-google-session1",
+                "vendor": "groq",
+                "api_key": secret,
+            }],
+        },
+    )
+    assert response.status_code == 422
+    assert secret not in response.text
+    assert "input" not in response.text
+
+
+def test_byok_rejects_vendor_id_mismatch_and_duplicate_ids():
+    client = TestClient(main.app)
+    mismatch = client.post(
+        "/api/v1/council",
+        json={
+            "prompt": "Test mismatched identity",
+            "user_providers": [{
+                "id": "byok-google-session1",
+                "vendor": "groq",
+                "api_key": "secret",
+            }],
+        },
+    )
+    assert mismatch.status_code == 422
+
+    duplicate = client.post(
+        "/api/v1/council",
+        json={
+            "prompt": "Test duplicate identities",
+            "user_providers": [
+                {"id": "byok-groq-session1", "vendor": "groq", "api_key": "secret"},
+                {"id": "byok-groq-session1", "vendor": "groq", "api_key": "secret"},
+            ],
+        },
+    )
+    assert duplicate.status_code == 422
 
 
 def test_active_council_seats_are_capped_at_five_including_byok(monkeypatch):
