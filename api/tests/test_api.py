@@ -261,6 +261,25 @@ def test_byok_rejects_unapproved_model_and_extra_routing_fields():
     assert custom_route.status_code == 422
 
 
+def test_validation_errors_never_echo_provider_api_keys():
+    client = TestClient(main.app)
+    secret = "private-provider-key-do-not-reflect"
+    response = client.post(
+        "/api/v1/council",
+        json={
+            "prompt": "Test secret redaction",
+            "user_providers": [{
+                "id": "byok-google-session1",
+                "vendor": "groq",
+                "api_key": secret,
+            }],
+        },
+    )
+    assert response.status_code == 422
+    assert secret not in response.text
+    assert "input" not in response.text
+
+
 def test_byok_rejects_vendor_id_mismatch_and_duplicate_ids():
     client = TestClient(main.app)
     mismatch = client.post(
