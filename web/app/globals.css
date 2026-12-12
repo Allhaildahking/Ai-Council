@@ -561,12 +561,15 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
  .right-rail .participant-info select{font-size:10px;min-height:34px}
 }
 
-/* Optional live web research control and source cards. */
+/* Live web search tool and source cards. */
 .composer-options{display:flex;align-items:center;gap:9px;padding:0 2px 8px;flex:none}
-.composer-options>span{font-size:10px;color:#7f8b96}
-.web-search-toggle{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;background:#111b28;color:#b9c7d7;padding:6px 10px;font-size:10px;font-weight:600;cursor:pointer}
-.web-search-toggle.enabled{background:#17372c;border-color:#34775b;color:#b9f1d4}
-.web-search-toggle:disabled{opacity:.55;cursor:not-allowed}
+.composer-options>span{font-size:10px;color:#8da99c}
+.web-search-tool{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;background:transparent;color:#aebdca;padding:7px 10px;font-size:11px;font-weight:600;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
+.web-search-tool:hover{background:#152331;border-color:#456276;color:#e3edf5}
+.web-search-tool.selected{background:#142c28;border-color:#39765e;color:#baf0d4}
+.web-search-tool:disabled{opacity:.55;cursor:not-allowed}
+.search-tool-ready{font-size:9px;letter-spacing:.35px;text-transform:uppercase;color:#9be0bc;background:rgba(95,180,132,.13);padding:2px 5px;border-radius:4px}
+.search-tool-hint{font-size:10px;color:#8da99c}
 .web-sources{width:min(92%,620px);margin:12px auto 16px;padding:11px 13px;border:1px solid rgba(126,165,190,.2);border-radius:12px;background:#101b25}
 .web-sources-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font:9px 'IBM Plex Mono',monospace;letter-spacing:.8px;color:#9fc4db}
 .web-sources-heading small{color:#7d91a0;letter-spacing:0}
