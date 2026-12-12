@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.approvals import ApprovalError, ApprovalStorageError, approval_store
 from app.auth import require_user
 from app.orchestrator import run_council
+from app.web_search import search_web
 from app.providers import configured_providers
 from app.mcp_transport import handle_mcp_request
 from app.tool_registry import list_tools
@@ -256,6 +257,7 @@ class CouncilRequest(BaseModel):
     provider_roles: dict[str, str] = Field(default_factory=dict, max_length=9)
     pinned_models: dict[str, str] = Field(default_factory=dict, max_length=9)
     auto_summary: bool = Field(default=True)
+    web_search: bool = Field(default=False)
 
     @field_validator("prompt")
     @classmethod
@@ -697,6 +699,15 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
         provider["role"] = role
     if not providers:
         raise HTTPException(status_code=503, detail="No providers configured. Add COUNCIL_PROVIDERS and the referenced API keys.")
+    search_results = []
+    if request.web_search:
+        try:
+            search_results = await search_web(request.prompt, limit=5)
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(status_code=502, detail="Web search is temporarily unavailable. Turn it off or try again shortly.")
+        if not search_results:
+            raise HTTPException(status_code=502, detail="Web search returned no usable results. Try a more specific query.")
+
     async def events():
         async for event in run_council(
             prompt=request.prompt,
@@ -707,6 +718,7 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
             prior_context=safe_context,
             round_offset=request.round_offset,
             auto_summary=request.auto_summary,
+            web_sources=search_results,
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
     return StreamingResponse(events(), media_type="text/event-stream", headers={
