@@ -208,11 +208,16 @@ class BYOKProviderRequest(BaseModel):
             raise ValueError("Provider API key must not be blank.")
         return cleaned
 
+    @field_validator("model")
+    @classmethod
+    def normalize_model(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
+
     @model_validator(mode="after")
     def validate_provider_route(self):
         if self.id and not self.id.startswith(f"byok-{self.vendor}-"):
             raise ValueError("Provider ID must match its vendor.")
-        if self.model and self.model.strip() != BYOK_DEFAULT_MODELS[self.vendor]:
+        if self.model and self.model != BYOK_DEFAULT_MODELS[self.vendor]:
             raise ValueError("This provider model is not enabled for BYOK.")
         if self.vendor == "cloudflare":
             if not self.account_id or not self.account_id.isalnum():
@@ -246,7 +251,10 @@ class CouncilRequest(BaseModel):
 
     @model_validator(mode="after")
     def byok_provider_ids_must_be_unique(self):
-        ids = [provider.id for provider in self.user_providers if provider.id]
+        ids = [
+            provider.id or f"byok-{provider.vendor}-{index}"
+            for index, provider in enumerate(self.user_providers)
+        ]
         if len(ids) != len(set(ids)):
             raise ValueError("BYOK provider IDs must be unique.")
         return self
