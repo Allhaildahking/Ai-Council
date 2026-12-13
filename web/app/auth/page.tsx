@@ -21,6 +21,22 @@ export default function AuthPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
+  async function resendCode() {
+    setError(""); setNotice("");
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      if (mode === "verify") {
+        await authClient.emailOtp.sendVerificationOtp({ email: cleanEmail, type: "email-verification" });
+        setNotice("A new verification code has been sent.");
+      } else if (mode === "reset") {
+        await authClient.forgetPassword.emailOtp({ email: cleanEmail });
+        setNotice("A new reset code has been sent if the account exists.");
+      }
+    } catch (caught) {
+      setError((caught instanceof Error ? caught.message : "Unable to send a new code.").slice(0, 240));
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -70,6 +86,7 @@ export default function AuthPage() {
       {mode !== "sign-up" && <button type="button" onClick={()=>{setMode("sign-up");setError("");}}>Create account</button>}
       {mode === "sign-in" && <button type="button" onClick={()=>{setMode("forgot");setError("");}}>Forgot password?</button>}
       {mode === "forgot" && <button type="button" onClick={()=>setMode("reset")}>I have a reset code</button>}
+      {(mode === "verify" || mode === "reset") && <button type="button" onClick={resendCode}>Resend code</button>
       {mode === "sign-up" && <button type="button" onClick={()=>setMode("verify")}>Enter verification code</button>}
     </div>
     <p className="auth-footnote">Email verification is required. Authentication and session security are managed by Neon.</p>
