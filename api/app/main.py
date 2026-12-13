@@ -666,8 +666,8 @@ async def decide_approval(approval_id: str, request: ApprovalDecisionRequest, ht
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 @app.post("/api/v1/council")
-async def council(request: CouncilRequest, http_request: Request, _: None = Depends(require_gateway)):
-    await enforce_shared_rate_limit(http_request, scope="council", per_minute=6, per_hour=30)
+async def council(request: CouncilRequest, http_request: Request, _: None = Depends(require_gateway), user: dict = Depends(require_user)):
+    await enforce_shared_rate_limit(http_request, scope="council", per_minute=6, per_hour=30, identity=user["sub"])
     if request.round_offset + request.rounds > 5:
         raise HTTPException(status_code=422, detail="The Council supports a maximum of five rounds per session.")
     safe_context = []
