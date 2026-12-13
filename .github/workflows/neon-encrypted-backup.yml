@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client age
-      - name: Create and encrypt custom-format backup
+      - name: Create encrypted backup
         id: backup
         env:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
@@ -43,7 +43,7 @@ jobs:
           pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" | age -r "$AGE_RECIPIENT" -o "$file"
           test -s "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
-      - name: Decrypt and validate backup archive
+      - name: Decrypt and validate archive structure
         env:
           AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
           BACKUP_FILE: ${{ steps.backup.outputs.file }}
@@ -53,7 +53,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/backup-age-identity"
           age --decrypt --identity "$RUNNER_TEMP/backup-age-identity" "$BACKUP_FILE" | pg_restore --list > "$RUNNER_TEMP/restore-list.txt"
           grep -q "TABLE DATA" "$RUNNER_TEMP/restore-list.txt"
-          echo "Encrypted backup successfully decrypted and archive structure validated."
+          echo "Encrypted backup decrypted and archive structure validated."
       - name: Upload verified encrypted backup
         uses: actions/upload-artifact@v4
         with:
