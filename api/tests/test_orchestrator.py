@@ -53,7 +53,7 @@ def test_each_model_sees_every_reply_before_its_turn(monkeypatch):
     assert sum(1 for item in observed[3][1] if item["role"] == "assistant") == 3
 
 
-def test_legacy_synthesis_mode_uses_the_configured_round_summary(monkeypatch):
+def test_final_round_uses_the_configured_council_synthesis(monkeypatch):
     calls = []
 
     async def fake_complete(provider, messages, max_tokens):
@@ -78,8 +78,7 @@ def test_legacy_synthesis_mode_uses_the_configured_round_summary(monkeypatch):
         ]
 
     events = asyncio.run(collect())
-    assert not any(event["type"] == "synthesis" for event in events)
-    summaries = [event for event in events if event["type"] == "round_summary"]
+    summaries = [event for event in events if event["type"] == "synthesis"]
     assert len(summaries) == 1
     assert summaries[0]["model_name"] == "Model Two"
     assert len(calls) == 3  # two member replies and one configured round summary
@@ -344,10 +343,11 @@ def test_round_summary_uses_moderator_and_emits_five_bucket_instruction(monkeypa
         ]
 
     events = asyncio.run(collect())
-    summary = next(event for event in events if event["type"] == "round_summary")
+    summary = next(event for event in events if event["type"] == "synthesis")
     assert summary["model_id"] == "two"
     assert summary["round"] == 1
     assert "Agreements; Disagreements; Evidence; Unresolved Questions; Next Steps" in calls[-1][1]
+    assert "final five-bucket Council synthesis across all completed rounds" in calls[-1][1]
     assert calls[-1][2] == 600
 
 
