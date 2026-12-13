@@ -36,8 +36,7 @@ export default function AuthPage() {
         setMode("verify");
       } else if (mode === "verify") {
         await authClient.emailOtp.verifyEmail({ email: cleanEmail, otp: otp.trim() });
-        setNotice("Email verified. Sign in to open your workspace.");
-        setMode("sign-in");
+        router.replace("/"); router.refresh();
       } else if (mode === "forgot") {
         await authClient.forgetPassword.emailOtp({ email: cleanEmail });
         setNotice("If the account exists, a reset code has been sent.");
