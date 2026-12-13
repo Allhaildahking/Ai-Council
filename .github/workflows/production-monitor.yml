@@ -22,9 +22,11 @@ jobs:
         id: probe
         continue-on-error: true
         shell: bash
+        env:
+          COUNCIL_GATEWAY_SECRET: ${{ secrets.COUNCIL_GATEWAY_SECRET }}
         run: |
           api_status="$(curl -sS -o /tmp/api-health.txt -w '%{http_code}' --max-time 25 https://ai-council-api-rqsy.onrender.com/health || true)"
-          capabilities_status="$(curl -sS -o /tmp/api-capabilities.json -w '%{http_code}' --max-time 25 https://ai-council-api-rqsy.onrender.com/api/v1/capabilities || true)"
+          capabilities_status="$(curl -sS -o /tmp/api-capabilities.json -w '%{http_code}' --max-time 25 -H "x-council-gateway-key: $COUNCIL_GATEWAY_SECRET" https://ai-council-api-rqsy.onrender.com/api/v1/capabilities || true)"
           web_status="$(curl -sS -o /tmp/web-auth.txt -w '%{http_code}' --max-time 25 https://ai-council-web-a46k.onrender.com/auth || true)"
           echo "API /health: ${api_status:-000}"
           echo "API /api/v1/capabilities: ${capabilities_status:-000}"
