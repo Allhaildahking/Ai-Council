@@ -33,7 +33,7 @@ function fromStoredTranscript(transcript: Array<{role:string;content:string;type
     content: item.content,
   })) as CouncilMessage[];
   if (restored.length && status === "completed" && restored[restored.length - 1]?.type !== "session_finished") restored.push({ type: "session_finished" });
-  else if (restored.length && (status === "interrupted" || status === "active") && restored[restored.length - 1]?.type !== "session_stopped") restored.push({ type: "session_stopped" });
+  else if (restored.length && ["interrupted","active"].includes(status || "") && restored[restored.length - 1]?.type !== "session_stopped") restored.push({ type: "session_stopped" });
   return restored;
 }
 
@@ -287,8 +287,7 @@ export default function Home() {
       if(!token||sequence!==searchSequence.current)return;
       const response=await fetch("/api/v1/sessions"+(query?"?q="+encodeURIComponent(query):""),{
         headers:{Authorization:"Bearer "+token},
-        cache:"no-store",
-        signal:controller.signal,
+        cache:"no-store",signal:controller.signal,
       });
       if(!response.ok)throw new Error("Conversation search is unavailable.");
       const body=await response.json();
@@ -306,18 +305,12 @@ export default function Home() {
         ));
         return [...cloudSessions,...localOnly].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,50);
       });
-    }catch(error){
-      if(!(error instanceof Error&&error.name==="AbortError")&&sequence===searchSequence.current)setError("Conversation search is temporarily unavailable. Your saved sessions are safe.");
+    }catch{
+      if(sequence===searchSequence.current)setError("Conversation search is temporarily unavailable. Your saved sessions are safe.");
     }
   }
 
-  useEffect(()=>{
-    if(!searchInputTouched.current)return;
-    const timer=window.setTimeout(()=>{void searchCloudSessions(sessionSearch);},350);
-    return ()=>window.clearTimeout(timer);
-  },[sessionSearch]);
-
-
+  
   async function syncLocalSession(session:SavedSession){
     if(!session.id.startsWith("local-"))return;
     try{
@@ -337,6 +330,12 @@ export default function Home() {
       setError("Recovered conversation synced to your account.");
     }catch(error){setError(error instanceof Error?error.message:"Unable to sync this recovered conversation.");}
   }
+
+  useEffect(()=>{
+    if(!searchInputTouched.current)return;
+    const timer=window.setTimeout(()=>{void searchCloudSessions(sessionSearch);},350);
+    return ()=>window.clearTimeout(timer);
+  },[sessionSearch]);
 
   async function startCouncil(overridePrompt?: string, historyOverride?: CouncilMessage[], preserveSession=false) {
     const requestPrompt=(overridePrompt??prompt).trim();
@@ -359,7 +358,7 @@ export default function Home() {
       const {data:authSession,error:authError}=await authClient.getSession();
       const jwt=authSession?.session?.token;
       if(authError||!jwt) throw new Error("Your session expired. Sign in again to continue.");
-      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,session_id:continuing&&currentSessionId&&!currentSessionId.startsWith("local-")?currentSessionId:null,context_event_count:continuing?toStoredTranscript(previousMessages).length:null,mode,rounds:continuing&&previousRound>0?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
+      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,session_id:continuing&&currentSessionId&&!currentSessionId.startsWith("local-")?currentSessionId:null,session_context_length:continuing?toStoredTranscript(previousMessages).length:0,mode,rounds:continuing&&previousRound>0?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
       if(!response.ok){let detail=`Council API returned ${response.status}`;try{const body=await response.json();detail=body.detail||detail;}catch{}if(response.status===401||/invalid or expired neon session/i.test(detail)){try{await authClient.signOut();}catch{}throw new Error("Your sign-in expired. Sign in again, then resend your message. Your message is still visible above.");}throw new Error(detail);}
       if(!response.body) throw new Error("The server did not open a response stream.");
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",sawFinished=false;
