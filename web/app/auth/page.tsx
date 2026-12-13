@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth/client";
+import { authClient } from "../../lib/auth/client";
 
 type Mode = "sign-in" | "sign-up" | "verify" | "forgot" | "reset";
 const labels: Record<Mode, string> = {
