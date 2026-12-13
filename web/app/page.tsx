@@ -25,7 +25,7 @@ function fromStoredTranscript(transcript: Array<{role:string;content:string;type
     content: item.content,
     ...(item.metadata || {}),
   })) as CouncilMessage[];
-  if (restored.length) restored.push({ type: "session_finished" });
+  if (restored.length && ["completed","interrupted","active"].includes(status || "")) restored.push({ type: "session_finished" });
   return restored;
 }
 
