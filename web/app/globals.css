@@ -599,3 +599,9 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
 .auth-switches{display:flex;flex-wrap:wrap;gap:10px 16px;margin-top:18px}.auth-switches button{border:0;background:none;color:#9fc0ff;font-size:12px;padding:0}
 .auth-footnote{margin:23px 0 0;color:#77859b;font-size:10px;line-height:1.6}
 .header-account{height:30px;padding:0 11px;border:1px solid rgba(148,163,184,.2);border-radius:8px;background:rgba(255,255,255,.035);color:#cbd5e1;font-size:11px;font-weight:650;cursor:pointer}
+
+.account-page{min-height:100svh;background:#080b12;color:#eef2fa;padding:40px 18px}
+.account-panel{width:min(100%,680px);margin:0 auto;padding:30px;border:1px solid rgba(148,163,184,.2);border-radius:18px;background:#101624}
+.account-panel h1{margin:0 0 8px;font-size:28px}.account-panel p{color:#9ba8bd;font-size:13px;line-height:1.6}
+.account-actions{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}.account-actions a,.account-actions button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;border:1px solid #334155;border-radius:9px;background:#172b50;color:#dbeafe;text-decoration:none;font-size:12px;font-weight:700}
+.account-delete{margin-top:28px;padding-top:22px;border-top:1px solid #293447}.account-delete label{display:grid;gap:7px;max-width:260px;color:#cbd5e1;font-size:12px}.account-delete input{height:40px;border:1px solid #475569;border-radius:8px;background:#0b111d;color:#fff;padding:0 10px}.account-delete button{margin-top:12px;height:40px;padding:0 14px;border:0;border-radius:8px;background:#7f1d1d;color:#fee2e2;font-weight:750}
