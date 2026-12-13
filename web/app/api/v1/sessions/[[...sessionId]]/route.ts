@@ -4,7 +4,7 @@ type RouteContext = { params: Promise<{ sessionId?: string[] }> };
 
 async function forward(request: NextRequest, context: RouteContext) {
   const authorization = request.headers.get("authorization") || "";
-  if (!/^Bearer\\s+\\S{20,16384}$/.test(authorization)) {
+  if (!/^Bearer\s+\S{20,16384}$/.test(authorization)) {
     return Response.json({ detail: "A valid signed-in session is required." }, { status: 401 });
   }
 
