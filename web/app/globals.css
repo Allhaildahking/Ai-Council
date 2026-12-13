@@ -573,10 +573,11 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
 .web-sources{width:min(92%,620px);margin:12px auto 16px;padding:11px 13px;border:1px solid rgba(126,165,190,.2);border-radius:12px;background:#101b25}
 .web-sources-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font:9px 'IBM Plex Mono',monospace;letter-spacing:.8px;color:#9fc4db}
 .web-sources-heading small{color:#7d91a0;letter-spacing:0}
-.web-sources>a{display:flex;flex-direction:column;gap:3px;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);text-decoration:none;color:#d9e8f1}
-.web-sources>a strong{font-size:11px;font-weight:600}
-.web-sources>a span{font-size:10px;line-height:1.45;color:#8fa3b1}
-.web-sources>a:hover strong{color:#b9f1d4}
+.web-source-item{display:flex;flex-direction:column;gap:3px;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);color:#d9e8f1}
+.web-source-item a{display:flex;flex-direction:column;gap:3px;text-decoration:none;color:inherit}
+.web-source-item strong{font-size:11px;font-weight:600}
+.web-source-item span{font-size:10px;line-height:1.45;color:#8fa3b1}
+.web-source-item a:hover strong{color:#b9f1d4}
 @media(max-width:767px){.composer-dock{flex-direction:column;align-items:stretch}.composer-options{padding-bottom:2px}.composer-options>span{font-size:9px}.web-sources{width:94%}}
 
 /* Composer search control occupies its own row without disturbing the message input. */
