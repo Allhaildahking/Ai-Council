@@ -24,13 +24,24 @@ jobs:
         shell: bash
         run: |
           api_status="$(curl -sS -o /tmp/api-health.txt -w '%{http_code}' --max-time 25 https://ai-council-api-rqsy.onrender.com/health || true)"
+          capabilities_status="$(curl -sS -o /tmp/api-capabilities.json -w '%{http_code}' --max-time 25 https://ai-council-api-rqsy.onrender.com/api/v1/capabilities || true)"
           web_status="$(curl -sS -o /tmp/web-auth.txt -w '%{http_code}' --max-time 25 https://ai-council-web-a46k.onrender.com/auth || true)"
           echo "API /health: ${api_status:-000}"
+          echo "API /api/v1/capabilities: ${capabilities_status:-000}"
           echo "Web /auth: ${web_status:-000}"
-          if [ "$api_status" != "200" ] || [ "$web_status" != "200" ]; then
+          if [ "$api_status" != "200" ] || [ "$capabilities_status" != "200" ] || [ "$web_status" != "200" ]; then
             echo "Production availability check failed."
             exit 1
           fi
+          python - <<'PY'
+          import json
+          with open("/tmp/api-capabilities.json", encoding="utf-8") as handle:
+              payload = json.load(handle)
+          providers = payload.get("providers")
+          if not isinstance(providers, list) or not providers:
+              raise SystemExit("API is reachable but reports no configured model providers.")
+          print(f"API readiness probe passed with {len(providers)} configured provider(s).")
+          PY
       - name: Open or resolve production alert
         if: always()
         uses: actions/github-script@v7

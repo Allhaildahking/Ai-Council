@@ -49,7 +49,6 @@ jobs:
       - name: Install locked web dependencies
         working-directory: web
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm ci
       - name: Build production web app
         working-directory: web
