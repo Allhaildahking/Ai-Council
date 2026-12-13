@@ -190,7 +190,13 @@ async def complete(provider: dict[str, Any], messages: list[dict[str, str]], max
             async def send(request_payload: dict[str, Any]) -> httpx.Response:
                 response = None
                 for attempt in range(3):
-                    response = await client.post(url, headers=headers, json=request_payload)
+                    try:
+                        response = await client.post(url, headers=headers, json=request_payload)
+                    except (httpx.TimeoutException, httpx.TransportError):
+                        if attempt < 2:
+                            await asyncio.sleep(min(1.25 * (2 ** attempt), 5.0))
+                            continue
+                        raise
                     if response.status_code == 429 or response.status_code >= 500:
                         delay = _retry_delay(response, attempt)
                         if delay is not None and attempt < 2:
