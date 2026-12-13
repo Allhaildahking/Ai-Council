@@ -235,7 +235,30 @@ export default function Home() {
       setSessionVersion(result.version);
       const entry:SavedSession={id:result.id,title:result.title||title,prompt:originalPrompt,mode,updatedAt:result.updated_at||new Date().toISOString(),messages:snapshot,version:result.version,rounds:result.rounds,status:result.status};
       setSessions(previous=>[entry,...previous.filter(item=>item.id!==result.id&&item.id!==existingId)].slice(0,30));
-    })().catch(error=>setError(error instanceof Error?error.message:"Unable to save this conversation.")).finally(()=>{savingSession.current=false;});
+    })().catch(error=>{
+      const message=error instanceof Error?error.message:"Unable to save this conversation.";
+      if(/session expired|sign in again/i.test(message)){
+        const localId=existingId?.startsWith("local-")?existingId:`local-${Date.now()}`;
+        const prior=sessions.find(item=>item.id===existingId);
+        const localEntry:SavedSession={
+          id:localId,
+          title:prior?.title||activePrompt.trim().replace(/\\s+/g," ").slice(0,72)||"Recovered conversation",
+          prompt:prior?.prompt||activePrompt.trim(),
+          mode,
+          updatedAt:new Date().toISOString(),
+          messages:snapshot,
+          rounds:Math.max(rounds,currentRound,1),
+          status:completed?"completed":"interrupted",
+        };
+        lastSavedCount.current=snapshot.length;
+        setCurrentSessionId(localId);
+        setSessionVersion(null);
+        setSessions(previous=>[localEntry,...previous.filter(item=>item.id!==localId)].slice(0,30));
+        setError("Your sign-in expired. This conversation is saved on this device. Sign in to sync it to your account.");
+      }else{
+        setError(message);
+      }
+    }).finally(()=>{savingSession.current=false;});
   },[messages,activePrompt,mode,currentSessionId,sessionVersion,rounds,currentRound,completed,stopped,streamFailed,sessions]);
   useEffect(()=>{
     let active=true;
