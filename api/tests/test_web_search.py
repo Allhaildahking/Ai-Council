@@ -38,3 +38,29 @@ def test_bing_redirect_requires_exact_redirect_path():
 def test_rejects_credentials_and_malformed_ports():
     assert _clean_url("https://user:pass@example.com/article") == ""
     assert _clean_url("https://example.com:bad/article") == ""
+
+
+def test_search_client_does_not_follow_external_redirects(monkeypatch):
+    import asyncio
+    import httpx
+    from app import web_search
+
+    observed = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            observed.update(kwargs)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params):
+            return httpx.Response(200, request=httpx.Request("GET", url), text='<ol><li class="b_algo"><h2><a href="https://example.com">Example</a></h2><p>Safe result</p></li></ol>')
+
+    monkeypatch.setattr(web_search.httpx, "AsyncClient", FakeClient)
+    results = asyncio.run(web_search.search_web("example query"))
+    assert observed["follow_redirects"] is False
+    assert results[0]["url"] == "https://example.com"
