@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth/client";
 
@@ -20,6 +20,14 @@ export default function AuthPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedEmail = params.get("email");
+    const requestedMode = params.get("mode");
+    if (requestedEmail && requestedEmail.length <= 254) setEmail(requestedEmail);
+    if (requestedMode === "verify") setMode("verify");
+  }, []);
 
   async function resendCode() {
     setError(""); setNotice("");
@@ -71,7 +79,7 @@ export default function AuthPage() {
     <div className="auth-brand">◎ <span>AI COUNCIL</span></div>
     <p className="auth-kicker">PRIVATE WORKSPACE</p>
     <h1>{mode === "sign-in" ? "Welcome back" : mode === "sign-up" ? "Create your account" : mode === "verify" ? "Verify your email" : mode === "forgot" ? "Reset your password" : "Choose a new password"}</h1>
-    <p className="auth-description">Sign in to keep your Council conversations connected to your account.</p>
+    <p className="auth-description">{mode === "verify" ? "Your demo tester account is ready. Send a verification code to its email address, then enter the code below." : "Sign in to keep your Council conversations connected to your account."}</p>
     <form onSubmit={submit}>
       {mode === "sign-up" && <label>Name<input value={name} onChange={e=>setName(e.target.value)} autoComplete="name" minLength={2} maxLength={80} required /></label>}
       <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" maxLength={254} required /></label>
