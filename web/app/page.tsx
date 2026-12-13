@@ -21,9 +21,9 @@ function toStoredTranscript(messages: CouncilMessage[]) {
 }
 function fromStoredTranscript(transcript: Array<{role:string;content:string;type?:string;metadata?:Record<string,unknown>}>, status?: string): CouncilMessage[] {
   const restored = transcript.map(item => ({
+    ...(item.metadata || {}),
     type: item.type || (item.role === "user" ? "user_prompt" : "message"),
     content: item.content,
-    ...(item.metadata || {}),
   })) as CouncilMessage[];
   if (restored.length && ["completed","interrupted","active"].includes(status || "")) restored.push({ type: "session_finished" });
   return restored;
