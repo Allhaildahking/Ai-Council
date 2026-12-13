@@ -5,7 +5,7 @@ import { authClient } from "../lib/auth/client";
 import type { ReactNode } from "react";
 import { Activity, ArrowDown, ArrowUpRight, Check, ChevronDown, Globe, Menu, MessageSquare, Pause, Plus, Scale, ShieldCheck, SendHorizontal, Sparkles, Square, Users, X } from "lucide-react";
 
-type CouncilMessage = { type: string; model_name?: string; model_id?: string; content?: string; error?: string; round?: number; models?: string[]; served_model?: string; used_fallback?: boolean; sources?: {title:string;url:string;snippet?:string}[] };
+type CouncilMessage = { type: string; model_name?: string; model_id?: string; content?: string; error?: string; round?: number; models?: string[]; served_model?: string; used_fallback?: boolean; transcript_truncated?: boolean; sources?: {title:string;url:string;snippet?:string}[] };
 type Provider = { id: string; name: string; model: string; vendor?: string };
 type BYOKProvider = { id: string; vendor: string; name: string; model: string; api_key: string; account_id?: string };
 type SavedSession = { id: string; title: string; prompt: string; mode: string; updatedAt: string; messages: CouncilMessage[]; version?: number; rounds?: number; status?: string };
