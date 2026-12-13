@@ -91,7 +91,7 @@ def test_session_create_list_update_and_delete(session_client):
             "rounds": 2,
             "transcript": [
                 {"role": "user", "content": "Compare these options."},
-                {"role": "assistant", "content": "Here is the comparison."},
+                {"role": "assistant", "content": "Here is the comparison.", "type": "message", "metadata": {"model_name": "Gemini", "round": 1}},
             ],
         },
     )
@@ -99,6 +99,8 @@ def test_session_create_list_update_and_delete(session_client):
     assert created.json()["id"] == SESSION_ID
     assert "user_id" not in store.records[SESSION_ID]
     assert store.records[SESSION_ID]["owner"] == "Bearer user-a"
+    assert store.records[SESSION_ID]["transcript"][0]["type"] == "user_prompt"
+    assert store.records[SESSION_ID]["transcript"][1]["metadata"]["model_name"] == "Gemini"
 
     listed = client.get("/api/v1/sessions", headers=headers)
     assert listed.status_code == 200
