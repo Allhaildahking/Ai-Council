@@ -203,10 +203,12 @@ export default function Home() {
       const {data:authSession,error:authError}=await authClient.getSession();
       const token=authSession?.session?.token;
       if(authError||!token) throw new Error("Your session expired. Sign in again to save this conversation.");
-      const cleanTitle=activePrompt.trim().replace(/\s+/g," ").replace(/^[#>*\s]+/,"");
+      const existingEntry=sessions.find(item=>item.id===existingId);
+      const cleanTitle=(existingEntry?.title||activePrompt).trim().replace(/\s+/g," ").replace(/^[#>*\s]+/,"");
       const title=cleanTitle.charAt(0).toUpperCase()+cleanTitle.slice(1,72);
-      const payload={title,mode,rounds:Math.max(rounds,currentRound,1),status:completed?"completed":"interrupted",transcript:toStoredTranscript(snapshot)};
+      const originalPrompt=existingEntry?.prompt||activePrompt.trim();
       const isCloudSession=Boolean(existingId&&expectedVersion);
+      const payload={title,mode,rounds:Math.max(rounds,currentRound,1),status:completed?"completed":"interrupted",transcript:toStoredTranscript(snapshot)};
       const response=await fetch(isCloudSession?`/api/v1/sessions/${existingId}`:"/api/v1/sessions",{
         method:isCloudSession?"PATCH":"POST",
         headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
@@ -220,7 +222,7 @@ export default function Home() {
       lastSavedCount.current=snapshot.length;
       setCurrentSessionId(result.id);
       setSessionVersion(result.version);
-      const entry:SavedSession={id:result.id,title:result.title||title,prompt:activePrompt.trim(),mode,updatedAt:result.updated_at||new Date().toISOString(),messages:snapshot,version:result.version,rounds:result.rounds,status:result.status};
+      const entry:SavedSession={id:result.id,title:result.title||title,prompt:originalPrompt,mode,updatedAt:result.updated_at||new Date().toISOString(),messages:snapshot,version:result.version,rounds:result.rounds,status:result.status};
       setSessions(previous=>[entry,...previous.filter(item=>item.id!==result.id&&item.id!==existingId)].slice(0,30));
     })().catch(error=>setError(error instanceof Error?error.message:"Unable to save this conversation.")).finally(()=>{savingSession.current=false;});
   },[messages,activePrompt,mode,currentSessionId,sessionVersion,rounds,currentRound,completed,stopped,streamFailed]);
@@ -237,6 +239,7 @@ export default function Home() {
   async function startCouncil(overridePrompt?: string) {
     const requestPrompt=(overridePrompt??prompt).trim();
     if(!requestPrompt||busy) return;
+    if(savingSession.current){setError("Your previous session is still saving. Try again in a moment.");return;}
     const runId=++runSequence.current;
     const continuing=messages.some(m=>m.type==="session_finished");
     const previousMessages=messages;
@@ -320,8 +323,9 @@ export default function Home() {
   function clearHistory(){if(!window.confirm("Clear the local session cache and reset the current conversation? Cloud sessions in your account will remain available."))return;runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setSessions(previous=>previous.filter(item=>item.version));setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMessages([]);setPrompt("");setActivePrompt("");setError("");}
   function addByok(){if(!byokKey.trim()||activeProviders.length>=5||byokProviders.length>=4)return;const defaults:Record<string,{name:string,model:string}>={groq:{name:"GPT OSS 20B via Groq (BYOK)",model:"openai/gpt-oss-20b"},google:{name:"Gemini Flash via Google AI Studio (BYOK)",model:"gemini-3.1-flash-lite"},openrouter:{name:"OpenRouter Free (BYOK)",model:"openrouter/free"},cloudflare:{name:"Llama 3.1 8B via Cloudflare (BYOK)",model:"@cf/meta/llama-3.1-8b-instruct-fast"}};const meta=defaults[byokVendor];if(!meta)return;if(byokVendor==="cloudflare"&&!cloudflareAccount.trim())return;const id=`byok-${byokVendor}-${Date.now()}`;setByokProviders(prev=>[...prev,{id,vendor:byokVendor,name:meta.name,model:meta.model,api_key:byokKey.trim(),account_id:cloudflareAccount.trim()}]);setProviderActive(prev=>({...prev,[id]:true}));setByokKey("");setCloudflareAccount("");setShowByok(false);}
   function removeByok(id:string){setByokProviders(previous=>previous.filter(p=>p.id!==id));setProviderActive(previous=>{const next={...previous};delete next[id];return next;});setProviderRoles(previous=>{const next={...previous};delete next[id];return next;});}
-  function newSession(){runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setMessages([]);setPrompt("");setActivePrompt("");setError("");setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMobileTab("chat");}
+  function newSession(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setMessages([]);setPrompt("");setActivePrompt("");setError("");setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMobileTab("chat");}
   async function openSession(session:SavedSession){
+    if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}
     runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);
     try{
       let selected=session;
