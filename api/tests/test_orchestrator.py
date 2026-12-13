@@ -139,7 +139,7 @@ def test_concise_request_is_enforced_for_members_without_extra_summary(monkeypat
     calls = []
 
     async def fake_complete(provider, messages, max_tokens):
-        calls.append((provider["name"], messages[0]["content"], max_tokens))
+        calls.append((provider["name"], messages[0]["content"], messages[-1]["content"], max_tokens))
         return f"{provider['name']}: First sentence. Extra explanation and verdict."
 
     monkeypatch.setattr(orchestrator, "complete", fake_complete)
@@ -347,8 +347,8 @@ def test_round_summary_uses_moderator_and_emits_five_bucket_instruction(monkeypa
     assert summary["model_id"] == "two"
     assert summary["round"] == 1
     assert "Agreements; Disagreements; Evidence; Unresolved Questions; Next Steps" in calls[-1][1]
-    assert "final five-bucket Council synthesis across all completed rounds" in calls[-1][1]
-    assert calls[-1][2] == 600
+    assert "final five-bucket Council synthesis across all completed rounds" in calls[-1][2]
+    assert calls[-1][3] == 600
 
 
 def test_intermediate_rounds_are_summaries_and_last_round_is_synthesis(monkeypatch):
