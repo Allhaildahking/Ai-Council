@@ -44,7 +44,8 @@ async function forward(request: NextRequest, context: RouteContext) {
   const method = request.method.toUpperCase();
   let body: string | undefined;
   if (method !== "GET" && method !== "DELETE") {
-    if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (contentType !== "application/json") {
       return Response.json({ detail: "Session requests must use JSON." }, { status: 415 });
     }
     try { body = await readBoundedBody(request, 300 * 1024); }
