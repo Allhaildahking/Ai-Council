@@ -8,10 +8,11 @@
     "start": "next start"
   },
   "dependencies": {
-    "next": "15.5.29",
+    "next": "16.5.1",
     "react": "19.2.9",
     "react-dom": "19.2.9",
-    "lucide-react": "^0.468.0"
+    "lucide-react": "^0.468.0",
+    "@neon/auth": "0.8.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

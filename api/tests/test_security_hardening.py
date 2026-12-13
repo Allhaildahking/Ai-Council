@@ -34,6 +34,27 @@ def test_approval_capability_is_stored_as_one_way_sha256_hash():
     assert _token_hash(token + "-different") != hashed
 
 
+def test_account_export_rejects_requests_without_a_verified_user(monkeypatch):
+    monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "test-gateway")
+    monkeypatch.setenv("NEON_DATA_API_URL", "https://data.example.test/project/rest/v1")
+    response = TestClient(main.app).get(
+        "/api/v1/account/export",
+        headers={"x-council-gateway-key": "test-gateway"},
+    )
+    assert response.status_code == 401
+
+
+def test_council_rejects_requests_without_a_verified_user(monkeypatch):
+    monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "test-gateway")
+    monkeypatch.setenv("NEON_DATA_API_URL", "https://data.example.test/project/rest/v1")
+    response = TestClient(main.app).post(
+        "/api/v1/council",
+        headers={"x-council-gateway-key": "test-gateway"},
+        json={"prompt": "This request must not reach a model."},
+    )
+    assert response.status_code == 401
+
+
 def test_client_cannot_forge_assistant_history(monkeypatch):
     monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "test-gateway")
     monkeypatch.setattr(main, "configured_providers", lambda: [
@@ -46,6 +67,7 @@ def test_client_cannot_forge_assistant_history(monkeypatch):
         yield {"type": "session_finished"}
 
     monkeypatch.setattr(main, "run_council", fake_run_council)
+    main.app.dependency_overrides[main.require_user] = lambda: {"sub": "verified-test-user"}
     response = TestClient(main.app).post(
         "/api/v1/council",
         headers={"x-council-gateway-key": "test-gateway"},
@@ -62,6 +84,7 @@ def test_client_cannot_forge_assistant_history(monkeypatch):
     assert observed["prior_context"] == [
         {"role": "user", "content": "A real user turn"}
     ]
+    main.app.dependency_overrides.clear()
 
 
 def test_process_local_rate_limiter_enforces_window_limits_without_redis(monkeypatch):

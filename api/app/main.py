@@ -390,6 +390,78 @@ class SessionUpdateRequest(BaseModel):
         return self
 
 
+
+@app.get("/api/v1/account/export")
+async def export_account_data(
+    http_request: Request,
+    _: None = Depends(require_gateway),
+    user: dict = Depends(require_user),
+):
+    """Export the authenticated user's non-secret application data.
+
+    Each Data API query is evaluated under the caller's JWT and RLS policies.
+    OAuth verifier material, encrypted provider tokens, capability hashes,
+    idempotency keys, and request hashes are deliberately excluded.
+    """
+    await enforce_shared_rate_limit(
+        http_request, scope="account-export", per_minute=2, per_hour=10,
+        identity=user["sub"],
+    )
+    authorization = http_request.headers.get("authorization", "")
+    base = session_data_api_url().rstrip("/")
+    selections = {
+        "council_sessions": "id,title,mode,rounds,status,version,transcript,created_at,updated_at,last_active_at",
+        "action_approvals": "id,action,tool_id,target,parameters,estimated_cost,status,created_at,expires_at,decision_at,executed_at,result,failure_code",
+        "github_connections": "id,github_user_id,github_login,scopes,token_type,connected_at,updated_at,last_used_at,revoked_at",
+        "integration_audit_log": "id,integration,event_type,resource_ref,metadata,created_at",
+    }
+    exported: dict[str, list[dict]] = {}
+    page_size = 500
+    max_rows_per_table = 5000
+    try:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            for table, columns in selections.items():
+                table_rows: list[dict] = []
+                offset = 0
+                while True:
+                    response = await client.get(
+                        f"{base}/{table}",
+                        params={
+                            "select": columns,
+                            "order": "id.asc",
+                            "limit": str(page_size),
+                            "offset": str(offset),
+                        },
+                        headers={"Authorization": authorization, "Accept": "application/json"},
+                    )
+                    if response.status_code != 200:
+                        raise HTTPException(status_code=503, detail="Unable to export account data right now.")
+                    rows = response.json()
+                    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                        raise HTTPException(status_code=503, detail="The data service returned an invalid export.")
+                    if not rows:
+                        break
+                    table_rows.extend(rows)
+                    if len(table_rows) > max_rows_per_table:
+                        raise HTTPException(
+                            status_code=413,
+                            detail="This account export is larger than the current export limit. Contact support for a complete archive.",
+                        )
+                    if len(rows) < page_size:
+                        break
+                    offset += len(rows)
+                exported[table] = table_rows
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail="Unable to export account data right now.") from exc
+    return {
+        "export_version": 1,
+        "user_id": user["sub"],
+        "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "data": exported,
+    }
+
 @app.get("/api/v1/auth/me")
 async def auth_me(user: dict = Depends(require_user)):
     return {
@@ -666,8 +738,8 @@ async def decide_approval(approval_id: str, request: ApprovalDecisionRequest, ht
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 @app.post("/api/v1/council")
-async def council(request: CouncilRequest, http_request: Request, _: None = Depends(require_gateway)):
-    await enforce_shared_rate_limit(http_request, scope="council", per_minute=6, per_hour=30)
+async def council(request: CouncilRequest, http_request: Request, _: None = Depends(require_gateway), user: dict = Depends(require_user)):
+    await enforce_shared_rate_limit(http_request, scope="council", per_minute=6, per_hour=30, identity=user["sub"])
     if request.round_offset + request.rounds > 5:
         raise HTTPException(status_code=422, detail="The Council supports a maximum of five rounds per session.")
     safe_context = []
