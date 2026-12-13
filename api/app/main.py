@@ -322,7 +322,7 @@ def should_search_web(prompt: str, manual_search: bool = False) -> bool:
 class CouncilRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     session_id: UUID | None = None
-    session_context_length: int = Field(default=100, ge=0, le=100)
+    context_event_count: int = Field(default=100, ge=0, le=100)
     # roundtable and synthesis remain accepted for backwards compatibility.
     mode: str = Field(default="open_council", pattern="^(debate|open_council|research|expert|decision|autonomous|trading_council|roundtable|synthesis)$")
     rounds: int = Field(default=1, ge=1, le=5)
@@ -535,6 +535,8 @@ async def export_account_data(
         "export_version": 1,
         "user_id": user["sub"],
         "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "complete": True,
+        "row_counts": {table: len(rows) for table, rows in exported.items()},
         "data": exported,
     }
 
@@ -844,11 +846,14 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
             raise HTTPException(status_code=503, detail="Unable to load trusted conversation context.") from exc
         transcript = stored_session.get("transcript", [])
         if isinstance(transcript, list):
-            bounded = transcript[:request.session_context_length]
+            bounded = transcript[:request.context_event_count]
             for item in bounded[-32:]:
                 if not isinstance(item, dict):
                     continue
                 role, content = item.get("role"), item.get("content", "")
+                event_type = item.get("type")
+                if event_type and event_type not in {"user_prompt", "message", "round_summary", "synthesis"}:
+                    continue
                 if role in ("user", "assistant") and isinstance(content, str) and content.strip():
                     safe_context.append({"role": role, "content": content[:6000]})
     else:
