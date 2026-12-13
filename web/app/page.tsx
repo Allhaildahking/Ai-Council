@@ -21,11 +21,31 @@ const MODES = [
   ["trading_council", "Trading Council", "Market structure, catalysts and risk."],
 ] as const;
 
+function safeExternalUrl(value: string, allowMailto = false): string | null {
+  try {
+    const parsed = new URL(value);
+    if (parsed.username || parsed.password) return null;
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.hostname ? parsed.href : null;
+    }
+    if (allowMailto && parsed.protocol === "mailto:" && parsed.pathname && !/[\r\n]/.test(value)) {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function inline(text: string): ReactNode[] {
   const pattern = /(\[[^\]]+\]\((?:https?:\/\/|mailto:)[^)]+\)|\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|\x60[^\x60]+\x60)/g;
   return text.split(pattern).filter(Boolean).map((part, i) => {
     const link = part.match(/^\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^)]+)\)$/);
-    if (link) return <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+    if (link) {
+      const safeHref = safeExternalUrl(link[2], true);
+      if (safeHref) return <a key={i} href={safeHref} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+      return link[1];
+    }
     if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) return <strong key={i}>{part.slice(2, -2)}</strong>;
     if ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_"))) return <em key={i}>{part.slice(1, -1)}</em>;
     if (part.startsWith("`") && part.endsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
@@ -193,7 +213,7 @@ export default function Home() {
   const feed=<div className="feed whatsapp-feed" ref={feedRef} onScroll={handleFeedScroll} aria-live="polite" aria-relevant="additions">
     {messages.length===0&&<div className="empty chat-empty"><div className="empty-mark"><Users size={27}/></div><h2>{busy?"Calling the council…":"AI Council group"}</h2><p>{busy?"Waiting for the first model response.":apiLoading?"Connecting to the council…":visibleProviders.length?activeProviders.length+" members are in this group. Start a conversation and let them weigh in.":"No members are configured yet. Add a provider in Group info."}</p>{!busy&&activeProviders.length>0&&<div className="starter-prompts">{STARTER_PROMPTS.map(item=><button key={item} onClick={()=>chooseStarter(item)}>{item}<ArrowUpRight size={13}/></button>)}</div>}</div>}
     {messages.map((m,i)=>{
-      if(m.type==="web_sources") return <div className="web-sources" key={"sources-"+i}><div className="web-sources-heading"><span>WEB SEARCH</span><small>{m.sources?.length||0} sources</small></div>{(m.sources||[]).map((source,j)=><a key={j} href={source.url} target="_blank" rel="noopener noreferrer"><strong>{source.title}</strong><span>{source.snippet||source.url}</span></a>)}</div>;
+      if(m.type==="web_sources") return <div className="web-sources" key={"sources-"+i}><div className="web-sources-heading"><span>WEB SEARCH</span><small>{m.sources?.length||0} sources</small></div>{(m.sources||[]).map((source,j)=>{const safeHref=safeExternalUrl(source.url);return <div className="web-source-item" key={j}>{safeHref?<a href={safeHref} target="_blank" rel="noopener noreferrer"><strong>{source.title}</strong><span>{source.snippet||source.url}</span></a>:<><strong>{source.title}</strong><span>{source.snippet||"Source link unavailable"}</span></>}</div>;})}</div>;
       if(m.type==="user_prompt") return <div className="chat-row chat-row-user" key={"prompt-"+i}><article className="chat-bubble user-bubble"><span className="bubble-sender">You</span><div className="bubble-content">{m.content}</div></article></div>;
       if(m.type==="message") return <div className="chat-message-wrap" key={"message-"+i}><div className="chat-row chat-row-model"><span className={"avatar chat-avatar "+providerTone({id:m.model_id||"",name:m.model_name||""})}>{(m.model_name||"M").slice(0,1).toUpperCase()}</span><article className="chat-bubble model-bubble"><span className="bubble-sender">{m.used_fallback?modelLabel(m.served_model,m.model_name):m.model_name}</span><div className="markdown bubble-content">{renderMarkdown(m.content||"")}</div>{m.used_fallback&&m.served_model&&<div className="served-model">Served by {modelLabel(m.served_model,m.model_name)}</div>}{m.used_fallback&&<span className="bubble-meta">Fallback response</span>}</article></div></div>;
       if(m.type==="round_summary") return null;
