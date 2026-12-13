@@ -328,10 +328,14 @@ class SessionMessage(BaseModel):
 
     @model_validator(mode="after")
     def message_role_matches_type(self):
-        if self.type == "user_prompt" and self.role != "user":
+        if self.role == "user" and self.type == "message":
+            self.type = "user_prompt"
+        elif self.type == "user_prompt" and self.role != "user":
             raise ValueError("User prompt events must use the user role.")
-        if self.type != "user_prompt" and self.role != "assistant":
-            raise ValueError("Council events must use the assistant role.")
+        elif self.role == "user":
+            raise ValueError("Only user prompt events may use the user role.")
+        elif self.type == "user_prompt":
+            raise ValueError("User prompt events must use the user role.")
         return self
 
     @field_validator("content")
