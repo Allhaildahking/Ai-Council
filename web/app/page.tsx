@@ -133,6 +133,7 @@ export default function Home() {
   const [byokKey,setByokKey]=useState("");
   const [cloudflareAccount,setCloudflareAccount]=useState("");
   const [sessionSearch,setSessionSearch]=useState("");
+  const searchSequence=useRef(0);
   const [messages,setMessages]=useState<CouncilMessage[]>([]);
   const [providers,setProviders]=useState<Provider[]>([]);
   const [sessions,setSessions]=useState<SavedSession[]>([]);
@@ -165,6 +166,7 @@ export default function Home() {
   useEffect(()=>{
     let active=true;
     async function loadSessions(){
+      const initialSearchSequence=searchSequence.current;
       let localSessions: SavedSession[]=[];
       try {
         const saved=localStorage.getItem("ai-council:sessions");
@@ -184,9 +186,9 @@ export default function Home() {
         const cloudSessions: SavedSession[]=(body.sessions||[]).map((row:any)=>({
           id:row.id,title:row.title,prompt:row.title,mode:row.mode,updatedAt:row.updated_at||row.last_active_at||row.created_at||new Date().toISOString(),messages:[],version:row.version,rounds:row.rounds,status:row.status
         }));
-        if(active) setSessions(previous=>{
-          const localOnly=previous.filter(item=>!cloudSessions.some(cloud=>cloud.id===item.id));
-          return [...cloudSessions,...localOnly].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,30);
+        if(active && searchSequence.current===initialSearchSequence) setSessions(previous=>{
+          const localOnly=previous.filter(item=>!item.version);
+          return [...cloudSessions,...localOnly].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,50);
         });
       } catch {}
     }
@@ -244,6 +246,38 @@ export default function Home() {
   },[]);
   useEffect(()=>{ if(!userScrolledUp) feedRef.current?.scrollTo({top:feedRef.current.scrollHeight,behavior:"smooth"}); },[messages,userScrolledUp]);
   function handleFeedScroll(){ const node=feedRef.current; if(!node)return; const distance=node.scrollHeight-node.scrollTop-node.clientHeight; setUserScrolledUp(distance>120); }
+
+  async function searchCloudSessions(rawQuery:string){
+    const sequence=++searchSequence.current;
+    const query=rawQuery.trim().slice(0,120);
+    try{
+      const {data:authSession}=await authClient.getSession();
+      const token=authSession?.session?.token;
+      if(!token||sequence!==searchSequence.current)return;
+      const response=await fetch("/api/v1/sessions"+(query?"?q="+encodeURIComponent(query):""),{
+        headers:{Authorization:"Bearer "+token},
+        cache:"no-store",
+      });
+      if(!response.ok)throw new Error("Conversation search is unavailable.");
+      const body=await response.json();
+      if(sequence!==searchSequence.current)return;
+      const cloudSessions:SavedSession[]=(body.sessions||[]).map((row:any)=>({
+        id:row.id,title:row.title,prompt:row.title,mode:row.mode,
+        updatedAt:row.updated_at||row.last_active_at||row.created_at||new Date().toISOString(),
+        messages:[],version:row.version,rounds:row.rounds,status:row.status,
+      }));
+      setSessions(previous=>{
+        const localOnly=previous.filter(item=>!item.version&&(
+          !query||item.title.toLowerCase().includes(query.toLowerCase())||
+          item.prompt.toLowerCase().includes(query.toLowerCase())||
+          item.messages.some(message=>(message.content||"").toLowerCase().includes(query.toLowerCase()))
+        ));
+        return [...cloudSessions,...localOnly].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,50);
+      });
+    }catch{
+      if(sequence===searchSequence.current)setError("Conversation search is temporarily unavailable. Your saved sessions are safe.");
+    }
+  }
 
   async function startCouncil(overridePrompt?: string, historyOverride?: CouncilMessage[], preserveSession=false) {
     const requestPrompt=(overridePrompt??prompt).trim();
@@ -433,7 +467,7 @@ export default function Home() {
        {(mobileTab==="sessions"||showGroupInfo)&&<button className="drawer-backdrop" aria-label="Close sidebar" onClick={()=>{setMobileTab("chat");setShowGroupInfo(false);}}/>}
       <aside className={mobileTab==="sessions"?"left-rail mobile-open":"left-rail"}>
         <div className="drawer-heading"><strong>AI Council</strong><button className="drawer-close" onClick={()=>setMobileTab("chat")} aria-label="Close sessions"><X size={17}/></button></div><button className="new-session" onClick={newSession}><Plus size={14}/> New Council Session</button>
-        <div className="rail-label">RECENT SESSIONS <span className="history-local">ACCOUNT SYNC</span></div><input className="history-search" value={sessionSearch} onChange={e=>setSessionSearch(e.target.value)} placeholder="Search sessions…" aria-label="Search saved sessions"/><div className={messages.length?"session-item active":"session-item"}><i/> <span>{activePrompt.trim()?activePrompt.trim().slice(0,36):"New council session"}</span><small>{busy?"LIVE":stopped?"STOPPED":streamFailed?"ERROR":completed?"DONE":"NEW"}</small></div>{sessions.filter(x=>x.title.toLowerCase().includes(sessionSearch.toLowerCase())||x.prompt.toLowerCase().includes(sessionSearch.toLowerCase())).map(session=><div className="history-row" key={session.id}><button className="history-item" onClick={()=>openSession(session)} title={session.title}><span>{session.title}</span><small>{new Date(session.updatedAt).toLocaleDateString()}</small></button><button className="rename-session" onClick={()=>renameSession(session)} aria-label={"Rename "+session.title} title="Rename session">Rename</button><button className="delete-session" onClick={()=>deleteSession(session.id)} aria-label={"Delete "+session.title} title="Delete session"><X size={13}/></button></div>)}{sessions.length===0&&<p className="history-empty">Completed conversations will sync to your account.</p>}
+        <div className="rail-label">RECENT SESSIONS <span className="history-local">ACCOUNT SYNC</span></div><input className="history-search" value={sessionSearch} maxLength={120} onChange={e=>{const value=e.target.value;setSessionSearch(value);void searchCloudSessions(value);}} placeholder="Search all conversations…" aria-label="Search all saved conversations"/><div className={messages.length?"session-item active":"session-item"}><i/> <span>{activePrompt.trim()?activePrompt.trim().slice(0,36):"New council session"}</span><small>{busy?"LIVE":stopped?"STOPPED":streamFailed?"ERROR":completed?"DONE":"NEW"}</small></div>{sessions.map(session=><div className="history-row" key={session.id}><button className="history-item" onClick={()=>openSession(session)} title={session.title}><span>{session.title}</span><small>{new Date(session.updatedAt).toLocaleDateString()}</small></button><button className="rename-session" onClick={()=>renameSession(session)} aria-label={"Rename "+session.title} title="Rename session">Rename</button><button className="delete-session" onClick={()=>deleteSession(session.id)} aria-label={"Delete "+session.title} title="Delete session"><X size={13}/></button></div>)}{sessions.length===0&&<p className="history-empty">Completed conversations will sync to your account.</p>}
         <div className="rail-label mode-label">DISCUSSION MODE</div><div className="mode-list">{MODES.map(m=><button key={m[0]} className={mode===m[0]?"mode-option selected":"mode-option"} onClick={()=>{setMode(m[0]);setMobileTab("chat");}} disabled={busy}><span>{m[1]}</span><small>{m[2]}</small></button>)}</div>
         <div className="provider-hub"><div className="rail-label">PROVIDER HUB</div><strong>{visibleProviders.length} configured · {activeProviders.length} active</strong><p>Groq · Google · Cloudflare · OpenRouter</p><small>Configured endpoints only</small></div>
       </aside>

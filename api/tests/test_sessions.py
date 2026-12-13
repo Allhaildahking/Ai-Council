@@ -22,6 +22,19 @@ class FakeSessionStore:
             if row["owner"] == authorization
         ][:limit]
 
+    async def search(self, *, data_api_url, authorization, query, limit=50):
+        needle = query.strip().lower()
+        rows = [
+            {key: value for key, value in row.items() if key != "owner"}
+            for row in self.records.values()
+            if row["owner"] == authorization
+            and (
+                needle in row["title"].lower()
+                or any(needle in str(event.get("content", "")).lower() for event in row.get("transcript", []))
+            )
+        ]
+        return rows[:limit]
+
     async def create(self, *, data_api_url, authorization, payload):
         row = {
             "id": SESSION_ID,
@@ -159,6 +172,37 @@ def test_session_records_are_isolated_by_authenticated_owner(session_client):
     assert client.delete(
         f"/api/v1/sessions/{SESSION_ID}", headers=other_user
     ).status_code == 404
+
+
+def test_session_search_finds_message_content_without_leaking_other_accounts(session_client):
+    client, _store = session_client
+    created = client.post(
+        "/api/v1/sessions",
+        headers={"Authorization": "Bearer user-a"},
+        json={
+            "title": "Product planning",
+            "mode": "research",
+            "transcript": [
+                {"role": "user", "content": "Compare database backup strategies."},
+                {"role": "assistant", "type": "message", "content": "Use encrypted offsite snapshots and regularly rehearse restores."},
+            ],
+        },
+    )
+    assert created.status_code == 200
+
+    owner_results = client.get(
+        "/api/v1/sessions?q=encrypted%20offsite",
+        headers={"Authorization": "Bearer user-a"},
+    )
+    assert owner_results.status_code == 200
+    assert [row["id"] for row in owner_results.json()["sessions"]] == [SESSION_ID]
+
+    other_results = client.get(
+        "/api/v1/sessions?q=encrypted%20offsite",
+        headers={"Authorization": "Bearer user-b", "x-test-user": "user-b"},
+    )
+    assert other_results.status_code == 200
+    assert other_results.json()["sessions"] == []
 
 
 def test_session_api_rejects_forged_roles_and_oversized_transcripts(session_client):

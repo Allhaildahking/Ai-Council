@@ -1,0 +1,54 @@
+name: Encrypted Neon database backup
+
+on:
+  schedule:
+    - cron: "45 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-encrypted-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check backup configuration
+        id: config
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          if [ -n "$DATABASE_URL" ] && [ -n "$AGE_RECIPIENT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Automated database backup is not active. Configure the NEON_DATABASE_URL Actions secret and BACKUP_AGE_RECIPIENT Actions variable. Keep the age private key offline."
+          fi
+      - name: Install PostgreSQL client and age
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client age
+      - name: Create encrypted logical backup
+        if: steps.config.outputs.ready == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          mkdir -p backup
+          pg_dump --no-owner --no-acl "$DATABASE_URL" | age -r "$AGE_RECIPIENT" -o "backup/ai-council-$(date -u +%Y%m%dT%H%M%SZ).sql.age"
+          test -s backup/*.sql.age
+      - name: Upload encrypted backup artifact
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-council-encrypted-neon-backup-${{ github.run_id }}
+          path: backup/*.sql.age
+          if-no-files-found: error
+          retention-days: 14

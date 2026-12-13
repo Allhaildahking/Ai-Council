@@ -61,6 +61,23 @@ class NeonSessionStore:
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise SessionStorageError("Unable to load Council sessions from Neon.") from exc
 
+    async def search(
+        self, *, data_api_url: str, authorization: str, query: str, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        cleaned = query.strip()[:120]
+        if not cleaned:
+            return await self.list(data_api_url=data_api_url, authorization=authorization, limit=limit)
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                response = await client.post(
+                    f"{data_api_url.rstrip('/')}/rpc/search_council_sessions",
+                    headers=self._headers(authorization),
+                    json={"p_query": cleaned, "p_limit": max(1, min(limit, 50))},
+                )
+            return self._rows(response)
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            raise SessionStorageError("Unable to search Council conversations in Neon.") from exc
+
     async def get(
         self, *, data_api_url: str, authorization: str, session_id: str
     ) -> dict[str, Any]:
