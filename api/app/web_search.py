@@ -95,7 +95,7 @@ async def search_web(query: str, limit: int = 5) -> list[dict[str, str]]:
     query = re.sub(r"\s+", " ", query).strip()
     if not query or len(query) > 300:
         raise ValueError("Search query must contain 1–300 characters.")
-    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True, headers={
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, headers={
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml",
     }) as client:
