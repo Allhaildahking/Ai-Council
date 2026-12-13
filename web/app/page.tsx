@@ -307,7 +307,7 @@ export default function Home() {
       const token=authSession?.session?.token;
       if(token){
         detailed=await Promise.all(sessions.map(async session=>{
-          if(!session.version||session.messages.length)return session;
+          if(!session.version)return session;
           try{
             const response=await fetch(`/api/v1/sessions/${session.id}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
             if(!response.ok)return session;
