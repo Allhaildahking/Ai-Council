@@ -47,28 +47,33 @@ async def request_observability(request: Request, call_next):
     safe_id = (
         supplied_id
         if 1 <= len(supplied_id) <= 64
-        and all(character.isalnum() or character in "._-" for character in supplied_id)
+        and all(character.isascii() and (character.isalnum() or character in "._-") for character in supplied_id)
         else secrets.token_hex(16)
     )
     started = time.perf_counter()
     try:
         response = await call_next(request)
-    except Exception:
+    except Exception as exc:
         duration_ms = round((time.perf_counter() - started) * 1000, 2)
         route = request.scope.get("route")
-        path = getattr(route, "path", request.url.path)
-        logger.exception(json.dumps({
+        path = getattr(route, "path", None)
+        if not path:
+            path = "/" + "/".join([segment for segment in request.url.path.split("/") if segment][:3])
+        logger.error(json.dumps({
             "event": "request_failed",
             "request_id": safe_id,
             "method": request.method,
             "path": path,
             "duration_ms": duration_ms,
+            "error_type": type(exc).__name__,
         }, separators=(",", ":")))
         raise
 
     duration_ms = round((time.perf_counter() - started) * 1000, 2)
     route = request.scope.get("route")
-    path = getattr(route, "path", request.url.path)
+    path = getattr(route, "path", None)
+    if not path:
+        path = "/" + "/".join([segment for segment in request.url.path.split("/") if segment][:3])
     log_record = {
         "event": "request_complete",
         "request_id": safe_id,
