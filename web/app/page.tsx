@@ -312,6 +312,7 @@ export default function Home() {
         updated={...updated,title:data.title,version:data.version,updatedAt:data.updated_at||new Date().toISOString()};
       }
       setSessions(previous=>previous.map(item=>item.id===session.id?updated:item));
+      if(currentSessionId===session.id&&updated.version)setSessionVersion(updated.version);
     }catch(error){setError(error instanceof Error?error.message:"Unable to rename this session.");}
   }
   async function deleteSession(id:string){
