@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import secrets
 import threading
@@ -37,6 +38,60 @@ app = FastAPI(
 )
 
 
+logger = logging.getLogger("ai_council.request")
+
+
+@app.middleware("http")
+async def request_observability(request: Request, call_next):
+    supplied_id = request.headers.get("x-request-id", "")
+    safe_id = (
+        supplied_id
+        if 1 <= len(supplied_id) <= 64
+        and all(character.isascii() and (character.isalnum() or character in "._-") for character in supplied_id)
+        else secrets.token_hex(16)
+    )
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        route = request.scope.get("route")
+        path = getattr(route, "path", None)
+        if not path:
+            path = "/" + "/".join([segment for segment in request.url.path.split("/") if segment][:3])
+        logger.error(json.dumps({
+            "event": "request_failed",
+            "request_id": safe_id,
+            "method": request.method,
+            "path": path,
+            "duration_ms": duration_ms,
+            "error_type": type(exc).__name__,
+        }, separators=(",", ":")))
+        raise
+
+    duration_ms = round((time.perf_counter() - started) * 1000, 2)
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    if not path:
+        path = "/" + "/".join([segment for segment in request.url.path.split("/") if segment][:3])
+    log_record = {
+        "event": "request_complete",
+        "request_id": safe_id,
+        "method": request.method,
+        "path": path,
+        "status_code": response.status_code,
+        "duration_ms": duration_ms,
+    }
+    message = json.dumps(log_record, separators=(",", ":"))
+    if response.status_code >= 500:
+        logger.warning(message)
+    else:
+        logger.info(message)
+    response.headers["X-Request-ID"] = safe_id
+    response.headers["Server-Timing"] = f"app;dur={duration_ms}"
+    return response
+
+
 @app.exception_handler(RequestValidationError)
 async def sanitized_validation_error_handler(request: Request, exc: RequestValidationError):
     # FastAPI's default validation response includes rejected input values.
@@ -56,7 +111,8 @@ app.add_middleware(
     allow_origins=origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "Accept", "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "X-Council-Gateway-Key"],
+    allow_headers=["Content-Type", "Authorization", "Accept", "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "X-Council-Gateway-Key", "X-Request-ID"],
+    expose_headers=["X-Request-ID", "Server-Timing"],
 )
 
 COUNCIL_MODES = ["debate", "open_council", "research", "expert", "decision", "autonomous", "trading_council"]

@@ -79,6 +79,22 @@ def session_client(monkeypatch):
     main.app.dependency_overrides.clear()
 
 
+def test_request_observability_returns_safe_trace_headers(session_client):
+    client, _store = session_client
+    response = client.get("/health", headers={"X-Request-ID": "trace_123"})
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "trace_123"
+    assert response.headers["Server-Timing"].startswith("app;dur=")
+
+
+def test_request_observability_replaces_unsafe_trace_id(session_client):
+    client, _store = session_client
+    response = client.get("/health", headers={"X-Request-ID": "trace id with spaces"})
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] != "trace id with spaces"
+    assert len(response.headers["X-Request-ID"]) == 32
+
+
 def test_session_create_list_update_and_delete(session_client):
     client, store = session_client
     headers = {"Authorization": "Bearer user-a"}
