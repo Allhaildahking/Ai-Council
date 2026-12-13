@@ -292,6 +292,28 @@ export default function Home() {
   function stopCouncil(){abortRef.current?.abort();}
   function jumpToLive(){setUserScrolledUp(false);feedRef.current?.scrollTo({top:feedRef.current.scrollHeight,behavior:"smooth"});}
   function chooseStarter(value:string){setPrompt(value);void startCouncil(value);}
+  async function renameSession(session:SavedSession){
+    if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}
+    const nextTitle=window.prompt("Rename conversation",session.title)?.trim();
+    if(!nextTitle||nextTitle===session.title)return;
+    if(nextTitle.length>72){setError("Session titles must be 72 characters or fewer.");return;}
+    try{
+      let updated:SavedSession={...session,title:nextTitle};
+      if(session.version){
+        const {data:authSession}=await authClient.getSession();
+        const token=authSession?.session?.token;
+        if(!token) throw new Error("Sign in again to rename this session.");
+        const response=await fetch(`/api/v1/sessions/${session.id}`,{
+          method:"PATCH",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
+          body:JSON.stringify({expected_version:session.version,title:nextTitle}),
+        });
+        const data=await response.json();
+        if(!response.ok) throw new Error(response.status===409?"This session changed on another device. Reopen it before renaming.":data.detail||"Unable to rename this session.");
+        updated={...updated,title:data.title,version:data.version,updatedAt:data.updated_at||new Date().toISOString()};
+      }
+      setSessions(previous=>previous.map(item=>item.id===session.id?updated:item));
+    }catch(error){setError(error instanceof Error?error.message:"Unable to rename this session.");}
+  }
   async function deleteSession(id:string){
     if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}
     const session=sessions.find(item=>item.id===id);
@@ -385,7 +407,7 @@ export default function Home() {
        {(mobileTab==="sessions"||showGroupInfo)&&<button className="drawer-backdrop" aria-label="Close sidebar" onClick={()=>{setMobileTab("chat");setShowGroupInfo(false);}}/>}
       <aside className={mobileTab==="sessions"?"left-rail mobile-open":"left-rail"}>
         <div className="drawer-heading"><strong>AI Council</strong><button className="drawer-close" onClick={()=>setMobileTab("chat")} aria-label="Close sessions"><X size={17}/></button></div><button className="new-session" onClick={newSession}><Plus size={14}/> New Council Session</button>
-        <div className="rail-label">RECENT SESSIONS <span className="history-local">ON THIS DEVICE</span></div><input className="history-search" value={sessionSearch} onChange={e=>setSessionSearch(e.target.value)} placeholder="Search sessions…" aria-label="Search saved sessions"/><div className={messages.length?"session-item active":"session-item"}><i/> <span>{activePrompt.trim()?activePrompt.trim().slice(0,36):"New council session"}</span><small>{busy?"LIVE":stopped?"STOPPED":streamFailed?"ERROR":completed?"DONE":"NEW"}</small></div>{sessions.filter(x=>x.title.toLowerCase().includes(sessionSearch.toLowerCase())||x.prompt.toLowerCase().includes(sessionSearch.toLowerCase())).map(session=><div className="history-row" key={session.id}><button className="history-item" onClick={()=>openSession(session)} title={session.title}><span>{session.title}</span><small>{new Date(session.updatedAt).toLocaleDateString()}</small></button><button className="delete-session" onClick={()=>deleteSession(session.id)} aria-label={"Delete "+session.title} title="Delete session"><X size={13}/></button></div>)}{sessions.length===0&&<p className="history-empty">Completed sessions will appear here. History is saved on this device.</p>}
+        <div className="rail-label">RECENT SESSIONS <span className="history-local">ACCOUNT SYNC</span></div><input className="history-search" value={sessionSearch} onChange={e=>setSessionSearch(e.target.value)} placeholder="Search sessions…" aria-label="Search saved sessions"/><div className={messages.length?"session-item active":"session-item"}><i/> <span>{activePrompt.trim()?activePrompt.trim().slice(0,36):"New council session"}</span><small>{busy?"LIVE":stopped?"STOPPED":streamFailed?"ERROR":completed?"DONE":"NEW"}</small></div>{sessions.filter(x=>x.title.toLowerCase().includes(sessionSearch.toLowerCase())||x.prompt.toLowerCase().includes(sessionSearch.toLowerCase())).map(session=><div className="history-row" key={session.id}><button className="history-item" onClick={()=>openSession(session)} title={session.title}><span>{session.title}</span><small>{new Date(session.updatedAt).toLocaleDateString()}</small></button><button className="rename-session" onClick={()=>renameSession(session)} aria-label={"Rename "+session.title} title="Rename session">Rename</button><button className="delete-session" onClick={()=>deleteSession(session.id)} aria-label={"Delete "+session.title} title="Delete session"><X size={13}/></button></div>)}{sessions.length===0&&<p className="history-empty">Completed conversations will sync to your account.</p>}
         <div className="rail-label mode-label">DISCUSSION MODE</div><div className="mode-list">{MODES.map(m=><button key={m[0]} className={mode===m[0]?"mode-option selected":"mode-option"} onClick={()=>{setMode(m[0]);setMobileTab("chat");}} disabled={busy}><span>{m[1]}</span><small>{m[2]}</small></button>)}</div>
         <div className="provider-hub"><div className="rail-label">PROVIDER HUB</div><strong>{visibleProviders.length} configured · {activeProviders.length} active</strong><p>Groq · Google · Cloudflare · OpenRouter</p><small>Configured endpoints only</small></div>
       </aside>
