@@ -322,7 +322,7 @@ def should_search_web(prompt: str, manual_search: bool = False) -> bool:
 class CouncilRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     session_id: UUID | None = None
-    context_event_count: int | None = Field(default=None, ge=0, le=100)
+    session_context_length: int = Field(default=100, ge=0, le=100)
     # roundtable and synthesis remain accepted for backwards compatibility.
     mode: str = Field(default="open_council", pattern="^(debate|open_council|research|expert|decision|autonomous|trading_council|roundtable|synthesis)$")
     rounds: int = Field(default=1, ge=1, le=5)
@@ -493,7 +493,7 @@ async def export_account_data(
     }
     exported: dict[str, list[dict]] = {}
     page_size = 500
-    max_rows_per_table = 20000
+    max_rows_per_table = 5000
     try:
         async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
             for table, columns in selections.items():
@@ -535,8 +535,6 @@ async def export_account_data(
         "export_version": 1,
         "user_id": user["sub"],
         "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "complete": True,
-        "row_counts": {table: len(rows) for table, rows in exported.items()},
         "data": exported,
     }
 
@@ -832,8 +830,8 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
         raise HTTPException(status_code=422, detail="The Council supports a maximum of five rounds per session.")
     safe_context = []
     if request.session_id:
-        # Load the transcript under the caller's signed JWT. Neon RLS enforces
-        # ownership; assistant turns supplied by the browser are never trusted.
+        # Fetch transcript with the caller's signed JWT. Neon RLS enforces
+        # ownership. The browser may choose a history boundary, never its content.
         try:
             stored_session = await session_store.get(
                 data_api_url=session_data_api_url(),
@@ -846,21 +844,14 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
             raise HTTPException(status_code=503, detail="Unable to load trusted conversation context.") from exc
         transcript = stored_session.get("transcript", [])
         if isinstance(transcript, list):
-            # Edit/regenerate sends the retained prefix length. A browser may
-            # shorten its own history, but cannot inject assistant messages.
-            if request.context_event_count is not None:
-                transcript = transcript[:request.context_event_count]
-            for item in transcript[-32:]:
+            bounded = transcript[:request.session_context_length]
+            for item in bounded[-32:]:
                 if not isinstance(item, dict):
                     continue
                 role, content = item.get("role"), item.get("content", "")
-                event_type = item.get("type")
-                if event_type in {"session_error", "session_stopped", "provider_error", "summary_error", "web_sources"}:
-                    continue
                 if role in ("user", "assistant") and isinstance(content, str) and content.strip():
                     safe_context.append({"role": role, "content": content[:6000]})
     else:
-        # Without a cloud session, only accept user-authored client context.
         for item in request.prior_context:
             role = item.get("role")
             content = item.get("content", "")
