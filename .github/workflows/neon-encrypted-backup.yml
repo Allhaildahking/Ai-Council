@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           identity="$RUNNER_TEMP/backup-age-identity"
           archive="$RUNNER_TEMP/ai-council-restore-test.dump"
-          printf '%s\\n' "$AGE_IDENTITY" > "$identity"
+          printf '%s\n' "$AGE_IDENTITY" > "$identity"
           chmod 600 "$identity"
           age --decrypt --identity "$identity" "$BACKUP_FILE" > "$archive"
           test -s "$archive"
