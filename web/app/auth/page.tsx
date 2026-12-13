@@ -69,8 +69,7 @@ export default function AuthPage() {
     if (busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await authClient.signIn.social({ provider, callbackURL: "/" }) as { error?: { message?: string } | null };
-      if (result?.error) throw new Error(result.error.message || `Unable to sign in with ${provider}.`);
+      await authClient.signIn.social({ provider, callbackURL: "/" });
     } catch (caught) {
       setError((caught instanceof Error ? caught.message : `Unable to sign in with ${provider}.`).slice(0,240));
     } finally { setBusy(false); }
@@ -169,7 +168,7 @@ export default function AuthPage() {
           </div>
           <div className="auth-divider"><span>OR</span></div>
           <p className="auth-create">{mode === "sign-in" ? "New to AI Council?" : "Already have an account?"} <button type="button" onClick={()=>changeMode(mode === "sign-up" ? "sign-in" : "sign-up")}>{mode === "sign-up" ? "Sign in" : "Create account"}</button></p>
-          <div className="auth-security"><ShieldCheck size={14}/><span>Secure account access · Google and Apple require OAuth credentials in Neon Auth</span></div>
+          <div className="auth-security"><ShieldCheck size={14}/><span>Secure account access · Email verification required</span></div>
         </div>
       </section>
     </div>
