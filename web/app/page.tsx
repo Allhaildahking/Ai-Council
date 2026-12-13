@@ -180,8 +180,7 @@ export default function Home() {
       } catch { try { localStorage.removeItem("ai-council:sessions"); } catch {} }
       if(active) setSessions(localSessions);
       try {
-        const {data:authSession}=await authClient.getSession();
-        const token=authSession?.session?.token;
+        const token=await authClient.getJWTToken();
         if(!token) return;
         const response=await fetch("/api/v1/sessions",{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
         if(!response.ok) return;
@@ -215,9 +214,8 @@ export default function Home() {
     const expectedVersion=sessionVersion;
     savingSession.current=true;
     void (async()=>{
-      const {data:authSession,error:authError}=await authClient.getSession();
-      const token=authSession?.session?.token;
-      if(authError||!token) throw new Error("Your session expired. Sign in again to save this conversation.");
+      const token=await authClient.getJWTToken();
+      if(!token) throw new Error("Your session expired. Sign in again to save this conversation.");
       const existingEntry=sessions.find(item=>item.id===existingId);
       const cleanTitle=(existingEntry?.title||activePrompt).trim().replace(/\s+/g," ").replace(/^[#>*\s]+/,"");
       const title=cleanTitle.charAt(0).toUpperCase()+cleanTitle.slice(1,72);
@@ -282,8 +280,7 @@ export default function Home() {
     const sequence=++searchSequence.current;
     const query=rawQuery.trim().slice(0,120);
     try{
-      const {data:authSession}=await authClient.getSession();
-      const token=authSession?.session?.token;
+      const token=await authClient.getJWTToken();
       if(!token||sequence!==searchSequence.current)return;
       const response=await fetch("/api/v1/sessions"+(query?"?q="+encodeURIComponent(query):""),{
         headers:{Authorization:"Bearer "+token},
@@ -314,8 +311,7 @@ export default function Home() {
   async function syncLocalSession(session:SavedSession){
     if(!session.id.startsWith("local-"))return;
     try{
-      const {data:authSession}=await authClient.getSession();
-      const token=authSession?.session?.token;
+      const token=await authClient.getJWTToken();
       if(!token)throw new Error("Sign in before syncing this recovered conversation.");
       const response=await fetch("/api/v1/sessions",{
         method:"POST",
@@ -355,9 +351,8 @@ export default function Home() {
     setMessages(continuing?[...currentMessages,{type:"user_prompt",content:requestPrompt}]:[{type:"user_prompt",content:requestPrompt}]);
     if(!continuing){setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;}
     try {
-      const {data:authSession,error:authError}=await authClient.getSession();
-      const jwt=authSession?.session?.token;
-      if(authError||!jwt) throw new Error("Your session expired. Sign in again to continue.");
+      const jwt=await authClient.getJWTToken();
+      if(!jwt) throw new Error("Your session expired. Sign in again to continue.");
       const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,session_id:continuing&&currentSessionId&&!currentSessionId.startsWith("local-")?currentSessionId:null,context_event_count:continuing?toStoredTranscript(previousMessages).length:0,mode,rounds:continuing&&previousRound>0?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
       if(!response.ok){let detail=`Council API returned ${response.status}`;try{const body=await response.json();detail=body.detail||detail;}catch{}if(response.status===401||/invalid or expired neon session/i.test(detail)){try{await authClient.signOut();}catch{}throw new Error("Your sign-in expired. Sign in again, then resend your message. Your message is still visible above.");}throw new Error(detail);}
       if(!response.body) throw new Error("The server did not open a response stream.");
@@ -395,8 +390,7 @@ export default function Home() {
     try{
       let updated:SavedSession={...session,title:nextTitle};
       if(session.version){
-        const {data:authSession}=await authClient.getSession();
-        const token=authSession?.session?.token;
+        const token=await authClient.getJWTToken();
         if(!token) throw new Error("Sign in again to rename this session.");
         const response=await fetch(`/api/v1/sessions/${session.id}`,{
           method:"PATCH",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
@@ -415,8 +409,7 @@ export default function Home() {
     const session=sessions.find(item=>item.id===id);
     if(session?.version){
       try{
-        const {data:authSession}=await authClient.getSession();
-        const token=authSession?.session?.token;
+        const token=await authClient.getJWTToken();
         if(!token) throw new Error("Sign in again to delete this session.");
         const response=await fetch(`/api/v1/sessions/${id}`,{method:"DELETE",headers:{Authorization:`Bearer ${token}`}});
         if(!response.ok) throw new Error("Unable to delete this saved session.");
@@ -427,8 +420,7 @@ export default function Home() {
   }
   async function exportHistory(format:"json"|"markdown"){
     try{
-      const {data:authSession}=await authClient.getSession();
-      const token=authSession?.session?.token;
+      const token=await authClient.getJWTToken();
       if(!token)throw new Error("Sign in again before exporting your account history.");
       const response=await fetch("/api/v1/account/export",{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
       const payload=await response.json();
@@ -458,8 +450,7 @@ export default function Home() {
     try{
       let selected=session;
       if(session.version){
-        const {data:authSession}=await authClient.getSession();
-        const token=authSession?.session?.token;
+        const token=await authClient.getJWTToken();
         if(!token) throw new Error("Sign in again to open this session.");
         const response=await fetch(`/api/v1/sessions/${session.id}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
         const data=await response.json();
