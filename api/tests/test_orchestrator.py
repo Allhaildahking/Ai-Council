@@ -86,6 +86,36 @@ def test_final_round_uses_the_configured_council_synthesis(monkeypatch):
 
 
 
+def test_orchestrator_includes_provider_usage_in_message_and_final_synthesis(monkeypatch):
+    async def fake_complete(provider, messages, max_tokens):
+        provider["usage"] = {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30}
+        return f"Answer from {provider['name']}"
+
+    monkeypatch.setattr(orchestrator, "complete", fake_complete)
+    providers = [
+        {"id": "one", "name": "Model One", "model": "one"},
+        {"id": "two", "name": "Model Two", "model": "two", "role": "Moderator"},
+    ]
+
+    async def collect():
+        return [
+            event async for event in orchestrator.run_council(
+                prompt="Compare the options.",
+                mode="roundtable",
+                rounds=1,
+                max_tokens=300,
+                providers=providers,
+            )
+        ]
+
+    events = asyncio.run(collect())
+    messages = [event for event in events if event["type"] == "message"]
+    synthesis = next(event for event in events if event["type"] == "synthesis")
+    assert len(messages) == 2
+    assert all(event["usage"]["total_tokens"] == 30 for event in messages)
+    assert synthesis["usage"]["prompt_tokens"] == 10
+
+
 def test_open_council_does_not_emit_an_unrequested_final_synthesis(monkeypatch):
     calls = []
 
