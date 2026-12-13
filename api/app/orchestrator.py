@@ -272,6 +272,7 @@ async def run_council(
                     "model_name": provider["name"],
                     "served_model": provider.get("served_model", provider.get("model")),
                     "used_fallback": bool(provider.get("used_fallback", False)),
+                    "usage": provider.get("usage"),
                     "content": content,
                 }
             except Exception as exc:
@@ -322,6 +323,7 @@ async def run_council(
                     "model_name": moderator["name"],
                     "served_model": moderator.get("served_model", moderator.get("model")),
                     "used_fallback": bool(moderator.get("used_fallback", False)),
+                    "usage": moderator.get("usage"),
                     "content": summary_content,
                 }
                 transcript.append({

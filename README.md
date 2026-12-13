@@ -88,3 +88,8 @@ The account page at `/account` supports JSON export of owner-scoped sessions, ap
 ## Durable session history
 
 Cloud session CRUD is owner-scoped and protected by Neon RLS. Session updates use optimistic version checks; a conflicting update returns HTTP 409 instead of silently overwriting another device's changes. See [durable conversation history](docs/DURABLE_CONVERSATION_HISTORY.md).
+
+
+## Provider usage and failover
+
+Token usage is recorded when the provider supplies OpenAI-compatible usage fields. The chat shows per-response token counts and a conversation total; providers that omit usage data are not assigned estimated counts. Configured seat-local fallback models remain opt-in. See [provider usage and failover](docs/PROVIDER_USAGE_AND_FAILOVER.md).
