@@ -560,3 +560,28 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
  .right-rail .participant-config{padding:13px 2px}
  .right-rail .participant-info select{font-size:10px;min-height:34px}
 }
+
+/* Live web search tool and source cards. */
+.composer-options{display:flex;align-items:center;gap:9px;padding:0 2px 8px;flex:none}
+.composer-options>span{font-size:10px;color:#8da99c}
+.web-search-tool{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;background:transparent;color:#aebdca;padding:7px 10px;font-size:11px;font-weight:600;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
+.web-search-tool:hover{background:#152331;border-color:#456276;color:#e3edf5}
+.web-search-tool.selected{background:#142c28;border-color:#39765e;color:#baf0d4}
+.web-search-tool:disabled{opacity:.55;cursor:not-allowed}
+.search-tool-ready{font-size:9px;letter-spacing:.35px;text-transform:uppercase;color:#9be0bc;background:rgba(95,180,132,.13);padding:2px 5px;border-radius:4px}
+.search-tool-hint{font-size:10px;color:#8da99c}
+.web-sources{width:min(92%,620px);margin:12px auto 16px;padding:11px 13px;border:1px solid rgba(126,165,190,.2);border-radius:12px;background:#101b25}
+.web-sources-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font:9px 'IBM Plex Mono',monospace;letter-spacing:.8px;color:#9fc4db}
+.web-sources-heading small{color:#7d91a0;letter-spacing:0}
+.web-source-item{display:flex;flex-direction:column;gap:3px;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);color:#d9e8f1}
+.web-source-item a{display:flex;flex-direction:column;gap:3px;text-decoration:none;color:inherit}
+.web-source-item strong{font-size:11px;font-weight:600}
+.web-source-item span{font-size:10px;line-height:1.45;color:#8fa3b1}
+.web-source-item a:hover strong{color:#b9f1d4}
+@media(max-width:767px){.composer-dock{flex-direction:column;align-items:stretch}.composer-options{padding-bottom:2px}.composer-options>span{font-size:9px}.web-sources{width:94%}}
+
+/* Composer search control occupies its own row without disturbing the message input. */
+.composer-dock{flex-wrap:wrap}
+.composer-options{width:100%;order:0}
+.composer-dock textarea{order:1}
+.composer-controls{order:2}

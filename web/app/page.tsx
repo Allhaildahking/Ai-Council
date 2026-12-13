@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Activity, ArrowDown, ArrowUpRight, Check, ChevronDown, Menu, MessageSquare, Pause, Plus, Scale, ShieldCheck, SendHorizontal, Sparkles, Square, Users, X } from "lucide-react";
+import { Activity, ArrowDown, ArrowUpRight, Check, ChevronDown, Globe, Menu, MessageSquare, Pause, Plus, Scale, ShieldCheck, SendHorizontal, Sparkles, Square, Users, X } from "lucide-react";
 
-type CouncilMessage = { type: string; model_name?: string; model_id?: string; content?: string; error?: string; round?: number; models?: string[]; served_model?: string; used_fallback?: boolean };
+type CouncilMessage = { type: string; model_name?: string; model_id?: string; content?: string; error?: string; round?: number; models?: string[]; served_model?: string; used_fallback?: boolean; sources?: {title:string;url:string;snippet?:string}[] };
 type Provider = { id: string; name: string; model: string; vendor?: string };
 type BYOKProvider = { id: string; vendor: string; name: string; model: string; api_key: string; account_id?: string };
 type SavedSession = { id: string; title: string; prompt: string; mode: string; updatedAt: string; messages: CouncilMessage[] };
@@ -14,18 +14,38 @@ const modelLabel = (model?: string, fallback?: string) => { const value=(model||
 const MODES = [
   ["debate", "Debate", "Challenge claims and expose weak assumptions."],
   ["open_council", "Open Council", "Independent views, then constructive replies."],
-  ["research", "Research", "Evidence-first analysis; no live web search."],
+  ["research", "Research", "Evidence-first analysis with live web search when useful."],
   ["expert", "Expert", "Specialist analysis and technical trade-offs."],
   ["decision", "Decision", "Compare options and recommend a path."],
   ["autonomous", "Autonomous", "Structure the problem and propose next steps."],
   ["trading_council", "Trading Council", "Market structure, catalysts and risk."],
 ] as const;
 
+function safeExternalUrl(value: string, allowMailto = false): string | null {
+  try {
+    const parsed = new URL(value);
+    if (parsed.username || parsed.password) return null;
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.hostname ? parsed.href : null;
+    }
+    if (allowMailto && parsed.protocol === "mailto:" && parsed.pathname && !/[\r\n]/.test(value)) {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function inline(text: string): ReactNode[] {
   const pattern = /(\[[^\]]+\]\((?:https?:\/\/|mailto:)[^)]+\)|\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|\x60[^\x60]+\x60)/g;
   return text.split(pattern).filter(Boolean).map((part, i) => {
     const link = part.match(/^\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^)]+)\)$/);
-    if (link) return <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+    if (link) {
+      const safeHref = safeExternalUrl(link[2], true);
+      if (safeHref) return <a key={i} href={safeHref} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+      return link[1];
+    }
     if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) return <strong key={i}>{part.slice(2, -2)}</strong>;
     if ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_"))) return <em key={i}>{part.slice(1, -1)}</em>;
     if (part.startsWith("`") && part.endsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
@@ -70,6 +90,7 @@ function renderMarkdown(source: string): ReactNode {
 
 export default function Home() {
   const [prompt,setPrompt]=useState("");
+  const [manualSearch,setManualSearch]=useState(false);
   const [activePrompt,setActivePrompt]=useState("");
   const [mode,setMode]=useState("open_council");
   const [rounds,setRounds]=useState(1);
@@ -147,12 +168,12 @@ export default function Home() {
     const prior_context=continuing?previousMessages.flatMap(m=>m.type==="user_prompt"?[{role:"user",content:m.content||""}]:m.type==="message"||m.type==="round_summary"||m.type==="synthesis"?[{role:"assistant",content:`[${m.model_name||"Council member"}]: ${m.content||""}`}]:[]):[];
     const pinned_models=continuing?previousMessages.reduce<Record<string,string>>((pins,m)=>{if((m.type==="message"||m.type==="round_summary")&&m.model_id&&m.served_model)pins[m.model_id]=m.served_model;return pins;},{}):{};
     const controller=new AbortController(); abortRef.current=controller;let sawStopped=false;
-    setActivePrompt(requestPrompt);setPrompt("");
+    setActivePrompt(requestPrompt);setPrompt("");setManualSearch(false);
     setBusy(true);setError("");setUserScrolledUp(false);
     setMessages(current=>continuing?[...current,{type:"user_prompt",content:requestPrompt}]:[{type:"user_prompt",content:requestPrompt}]);
     if(!continuing)setCurrentSessionId(String(Date.now()));
     try {
-      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:requestPrompt,mode,rounds:continuing?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled}),signal:controller.signal});
+      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:requestPrompt,mode,rounds:continuing?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
       if(!response.ok){let detail=`Council API returned ${response.status}`;try{const body=await response.json();detail=body.detail||detail;}catch{}throw new Error(detail);}
       if(!response.body) throw new Error("The server did not open a response stream.");
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",sawFinished=false;
@@ -192,6 +213,7 @@ export default function Home() {
   const feed=<div className="feed whatsapp-feed" ref={feedRef} onScroll={handleFeedScroll} aria-live="polite" aria-relevant="additions">
     {messages.length===0&&<div className="empty chat-empty"><div className="empty-mark"><Users size={27}/></div><h2>{busy?"Calling the council…":"AI Council group"}</h2><p>{busy?"Waiting for the first model response.":apiLoading?"Connecting to the council…":visibleProviders.length?activeProviders.length+" members are in this group. Start a conversation and let them weigh in.":"No members are configured yet. Add a provider in Group info."}</p>{!busy&&activeProviders.length>0&&<div className="starter-prompts">{STARTER_PROMPTS.map(item=><button key={item} onClick={()=>chooseStarter(item)}>{item}<ArrowUpRight size={13}/></button>)}</div>}</div>}
     {messages.map((m,i)=>{
+      if(m.type==="web_sources") return <div className="web-sources" key={"sources-"+i}><div className="web-sources-heading"><span>WEB SEARCH</span><small>{m.sources?.length||0} sources</small></div>{(m.sources||[]).map((source,j)=>{const safeHref=safeExternalUrl(source.url);return <div className="web-source-item" key={j}>{safeHref?<a href={safeHref} target="_blank" rel="noopener noreferrer"><strong>{source.title}</strong><span>{source.snippet||source.url}</span></a>:<><strong>{source.title}</strong><span>{source.snippet||"Source link unavailable"}</span></>}</div>;})}</div>;
       if(m.type==="user_prompt") return <div className="chat-row chat-row-user" key={"prompt-"+i}><article className="chat-bubble user-bubble"><span className="bubble-sender">You</span><div className="bubble-content">{m.content}</div></article></div>;
       if(m.type==="message") return <div className="chat-message-wrap" key={"message-"+i}><div className="chat-row chat-row-model"><span className={"avatar chat-avatar "+providerTone({id:m.model_id||"",name:m.model_name||""})}>{(m.model_name||"M").slice(0,1).toUpperCase()}</span><article className="chat-bubble model-bubble"><span className="bubble-sender">{m.used_fallback?modelLabel(m.served_model,m.model_name):m.model_name}</span><div className="markdown bubble-content">{renderMarkdown(m.content||"")}</div>{m.used_fallback&&m.served_model&&<div className="served-model">Served by {modelLabel(m.served_model,m.model_name)}</div>}{m.used_fallback&&<span className="bubble-meta">Fallback response</span>}</article></div></div>;
       if(m.type==="round_summary") return null;
@@ -228,7 +250,7 @@ export default function Home() {
         <div className="session-bar chat-group-header"><div className="session-heading"><div className="group-heading-copy"><h1>Group chat</h1></div></div><div className="session-actions"><select className="inline-mode" aria-label="Discussion mode" value={mode} onChange={e=>setMode(e.target.value)} disabled={busy}>{MODES.map(m=><option key={m[0]} value={m[0]}>{m[1]}</option>)}</select><button className="btn-quiet group-info-button" onClick={()=>{const opening=!showGroupInfo;setShowGroupInfo(opening);setMobileTab(opening?"participants":"chat");}} aria-expanded={showGroupInfo}><Users size={14}/> Group info</button>{busy?<button className="btn-danger" onClick={stopCouncil}><Pause size={13}/> Stop</button>:<button className="btn-quiet" onClick={newSession}><Plus size={13}/> New</button>}</div></div>
 
         {feed}
-        <div className="composer-dock">{userScrolledUp&&<button className="jump-live" onClick={jumpToLive}><ArrowDown size={13}/> Jump to live</button>}<textarea aria-label="Message the council" value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder={completed?(currentRound>=5?"Five-round cap reached. Start a new session…":"Message the group…"):"Message the group…"} rows={2} enterKeyHint="enter" onInput={e=>{e.currentTarget.style.height="auto";e.currentTarget.style.height=Math.min(e.currentTarget.scrollHeight,170)+"px";}} disabled={busy}/><div className="composer-controls"><div className="round-control"><label>Rounds <select value={rounds} onChange={e=>setRounds(Number(e.target.value))} disabled={busy}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n}</option>)}</select></label><span className="mode-current">{activeMode}</span></div>{busy?<button className="btn-danger" onClick={stopCouncil}><Square size={12} fill="currentColor"/> Stop council</button>:<button className="btn-primary" type="button" aria-label="Send message" title="Send message" onClick={()=>void startCouncil()} disabled={!prompt.trim()||activeProviders.length===0||(completed&&currentRound>=5)}><SendHorizontal size={18}/></button>}</div></div>
+        <div className="composer-dock">{userScrolledUp&&<button className="jump-live" onClick={jumpToLive}><ArrowDown size={13}/> Jump to live</button>}<div className="composer-options"><button type="button" className={manualSearch?"web-search-tool selected":"web-search-tool"} aria-pressed={manualSearch} onClick={()=>setManualSearch(v=>!v)} disabled={busy} title="Search the web for this message"><Globe size={14}/><span>Search</span>{manualSearch&&<span className="search-tool-ready">Ready</span>}</button><span className="search-tool-hint">{manualSearch?"Manual search selected":"Auto-search when useful"}</span></div><textarea aria-label="Message the council" value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder={completed?(currentRound>=5?"Five-round cap reached. Start a new session…":"Message the group…"):"Message the group…"} rows={2} enterKeyHint="enter" onInput={e=>{e.currentTarget.style.height="auto";e.currentTarget.style.height=Math.min(e.currentTarget.scrollHeight,170)+"px";}} disabled={busy}/><div className="composer-controls"><div className="round-control"><label>Rounds <select value={rounds} onChange={e=>setRounds(Number(e.target.value))} disabled={busy}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n}</option>)}</select></label><span className="mode-current">{activeMode}</span></div>{busy?<button className="btn-danger" onClick={stopCouncil}><Square size={12} fill="currentColor"/> Stop council</button>:<button className="btn-primary" type="button" aria-label="Send message" title="Send message" onClick={()=>void startCouncil()} disabled={!prompt.trim()||activeProviders.length===0||(completed&&currentRound>=5)}><SendHorizontal size={18}/></button>}</div></div>
       </section>
       {showGroupInfo&&<aside className="right-rail inspector-open"><div className="drawer-heading"><strong>Group info</strong><button className="drawer-close" onClick={()=>{setShowGroupInfo(false);setMobileTab("chat");}} aria-label="Close group info"><X size={17}/></button></div><div className="group-info-overview"><div className="group-info-overview-icon"><Users size={17}/></div><div><strong>AI members</strong><span>{activeProviders.length} active of {visibleProviders.length} configured</span></div></div>{participants}{report}{limits}<div className="disclaimer">Provider availability, quotas and any provider charges are controlled by each provider. AI Council does not apply subscription tiers during development.</div></aside>}
     </div>

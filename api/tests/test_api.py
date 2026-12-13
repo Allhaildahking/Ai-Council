@@ -627,3 +627,70 @@ def test_trading_contract_requires_positive_limit_price_and_separates_market_ord
             "trading.order.submit",
             {**base, "order_type": "market", "price": "50000"},
         )
+
+
+def test_council_automatically_searches_fresh_information_and_emits_sources(monkeypatch):
+    monkeypatch.setattr(main, "configured_providers", lambda: [
+        {"id": "alpha", "name": "Alpha", "model": "alpha-v1"}
+    ])
+    async def fake_search(query, limit=5):
+        assert query == "latest AI news"
+        assert limit == 5
+        return [{"title": "Example report", "url": "https://example.com/report", "snippet": "A current report."}]
+    observed = {}
+    async def fake_run_council(**kwargs):
+        observed["sources"] = kwargs.get("web_sources")
+        yield {"type": "session_started", "models": ["Alpha"]}
+        if kwargs.get("web_sources"):
+            yield {"type": "web_sources", "sources": kwargs["web_sources"]}
+        yield {"type": "session_finished"}
+    monkeypatch.setattr(main, "search_web", fake_search)
+    monkeypatch.setattr(main, "run_council", fake_run_council)
+    response = TestClient(main.app).post("/api/v1/council", json={
+        "prompt": "latest AI news",
+    })
+    assert response.status_code == 200
+    assert observed["sources"][0]["url"] == "https://example.com/report"
+    assert '"type": "web_sources"' in response.text
+
+
+def test_council_skips_search_for_simple_conversation(monkeypatch):
+    monkeypatch.setattr(main, "configured_providers", lambda: [
+        {"id": "alpha", "name": "Alpha", "model": "alpha-v1"}
+    ])
+    async def fail_search(*args, **kwargs):
+        raise AssertionError("Search should not run for a simple greeting")
+    async def fake_run_council(**kwargs):
+        assert kwargs.get("web_sources") == []
+        yield {"type": "session_started", "models": ["Alpha"]}
+        yield {"type": "session_finished"}
+    monkeypatch.setattr(main, "search_web", fail_search)
+    monkeypatch.setattr(main, "run_council", fake_run_council)
+    response = TestClient(main.app).post("/api/v1/council", json={"prompt": "hello"})
+    assert response.status_code == 200
+
+
+def test_council_manual_search_forces_search_for_any_prompt(monkeypatch):
+    monkeypatch.setattr(main, "configured_providers", lambda: [
+        {"id": "alpha", "name": "Alpha", "model": "alpha-v1"}
+    ])
+    async def fake_search(query, limit=5):
+        assert query == "Explain photosynthesis"
+        return [{"title": "Photosynthesis", "url": "https://example.com/plant", "snippet": "An overview."}]
+    async def fake_run_council(**kwargs):
+        assert kwargs.get("web_sources")
+        yield {"type": "session_started", "models": ["Alpha"]}
+        yield {"type": "session_finished"}
+    monkeypatch.setattr(main, "search_web", fake_search)
+    monkeypatch.setattr(main, "run_council", fake_run_council)
+    response = TestClient(main.app).post("/api/v1/council", json={
+        "prompt": "Explain photosynthesis", "manual_search": True,
+    })
+    assert response.status_code == 200
+
+
+def test_search_intent_detection():
+    assert main.should_search_web("What is the latest Bitcoin price?")
+    assert main.should_search_web("Search the web for the new Gemini release")
+    assert not main.should_search_web("Write a short fantasy story about a dragon")
+    assert not main.should_search_web("Hello everyone")

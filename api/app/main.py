@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.approvals import ApprovalError, ApprovalStorageError, approval_store
 from app.auth import require_user
 from app.orchestrator import run_council
+from app.web_search import search_web
 from app.providers import configured_providers
 from app.mcp_transport import handle_mcp_request
 from app.tool_registry import list_tools
@@ -242,6 +243,25 @@ class BYOKProviderRequest(BaseModel):
             raise ValueError("Account ID is only supported for Cloudflare.")
         return self
 
+_WEB_SEARCH_TERMS = (
+    "latest", "current", "currently", "today", "tonight", "this week", "this month",
+    "right now", "as of now", "breaking", "recent", "recently", "2026", "2025", "news",
+    "price", "pricing", "stock price", "bitcoin price", "btc price", "ethereum price", "eth price", "gold price", "xauusd", "exchange rate",
+    "weather", "forecast", "score", "live score", "standings", "schedule", "election",
+    "release notes", "latest version", "announced", "announcement", "market cap", "trading volume",
+    "who won", "what happened", "when is", "where can i", "near me",
+    "look up", "find online", "search the web", "on the internet", "sources for",
+    "research the latest", "research ", "compare these products", "reviews of",
+)
+
+
+def should_search_web(prompt: str, manual_search: bool = False) -> bool:
+    """Use live search for explicit requests and prompts needing fresh/external facts."""
+    if manual_search:
+        return True
+    normalized = " ".join(prompt.lower().split())
+    return any(term in normalized for term in _WEB_SEARCH_TERMS)
+
 
 class CouncilRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
@@ -256,6 +276,7 @@ class CouncilRequest(BaseModel):
     provider_roles: dict[str, str] = Field(default_factory=dict, max_length=9)
     pinned_models: dict[str, str] = Field(default_factory=dict, max_length=9)
     auto_summary: bool = Field(default=True)
+    manual_search: bool = Field(default=False)
 
     @field_validator("prompt")
     @classmethod
@@ -697,6 +718,15 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
         provider["role"] = role
     if not providers:
         raise HTTPException(status_code=503, detail="No providers configured. Add COUNCIL_PROVIDERS and the referenced API keys.")
+    search_results = []
+    if should_search_web(request.prompt, request.manual_search):
+        try:
+            search_results = await search_web(request.prompt, limit=5)
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(status_code=502, detail="Web search is temporarily unavailable. Try again shortly.")
+        if not search_results:
+            raise HTTPException(status_code=502, detail="Web search returned no usable results. Try a more specific query or retry shortly.")
+
     async def events():
         async for event in run_council(
             prompt=request.prompt,
@@ -707,6 +737,7 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
             prior_context=safe_context,
             round_offset=request.round_offset,
             auto_summary=request.auto_summary,
+            web_sources=search_results,
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
     return StreamingResponse(events(), media_type="text/event-stream", headers={
