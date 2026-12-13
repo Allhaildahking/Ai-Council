@@ -116,6 +116,21 @@ def test_orchestrator_includes_provider_usage_in_message_and_final_synthesis(mon
     assert synthesis["usage"]["prompt_tokens"] == 10
 
 
+def test_system_prompt_resolves_references_and_prioritizes_user_corrections():
+    prompt = orchestrator._system_prompt(
+        mode="roundtable",
+        speaker="Moderator",
+        round_number=2,
+        total_rounds=3,
+    )
+
+    assert "Read the supplied conversation in order" in prompt
+    assert "closest relevant earlier turn and its speaker" in prompt
+    assert "latest explicit correction as authoritative" in prompt
+    assert "never quietly revert to a superseded detail" in prompt
+    assert "Do not infer consensus from silence" in prompt
+
+
 def test_open_council_does_not_emit_an_unrequested_final_synthesis(monkeypatch):
     calls = []
 
