@@ -174,8 +174,9 @@ export default function Home() {
     setMessages(current=>continuing?[...current,{type:"user_prompt",content:requestPrompt}]:[{type:"user_prompt",content:requestPrompt}]);
     if(!continuing)setCurrentSessionId(String(Date.now()));
     try {
-      const jwt=await authClient.getJWTToken();
-      if(!jwt) throw new Error("Your session expired. Sign in again to continue.");
+      const {data:authSession,error:authError}=await authClient.getSession();
+      const jwt=authSession?.session?.token;
+      if(authError||!jwt) throw new Error("Your session expired. Sign in again to continue.");
       const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,mode,rounds:continuing?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
       if(!response.ok){let detail=`Council API returned ${response.status}`;try{const body=await response.json();detail=body.detail||detail;}catch{}throw new Error(detail);}
       if(!response.body) throw new Error("The server did not open a response stream.");
