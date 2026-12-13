@@ -13,7 +13,7 @@ async function forward(request: NextRequest, context: RouteContext) {
     return Response.json({ detail: "Invalid session identifier." }, { status: 400 });
   }
 
-  const base = (process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "https://ai-council-api-rqsy.onrender.com").replace(/\\/+$/, "");
+  const base = (process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "https://ai-council-api-rqsy.onrender.com").replace(/\/+$/, "");
   const suffix = sessionId.length ? `/${encodeURIComponent(sessionId[0])}` : "";
   const upstreamUrl = `${base}/api/v1/sessions${suffix}${request.nextUrl.search}`;
   const method = request.method.toUpperCase();
