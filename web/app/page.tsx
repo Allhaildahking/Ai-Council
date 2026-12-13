@@ -32,7 +32,8 @@ function fromStoredTranscript(transcript: Array<{role:string;content:string;type
     type: item.type || (item.role === "user" ? "user_prompt" : "message"),
     content: item.content,
   })) as CouncilMessage[];
-  if (restored.length && ["completed","interrupted","active"].includes(status || "")) restored.push({ type: "session_finished" });
+  if (restored.length && status === "completed" && restored[restored.length - 1]?.type !== "session_finished") restored.push({ type: "session_finished" });
+  else if (restored.length && ["interrupted","active"].includes(status || "") && restored[restored.length - 1]?.type !== "session_stopped") restored.push({ type: "session_stopped" });
   return restored;
 }
 
@@ -134,6 +135,8 @@ export default function Home() {
   const [cloudflareAccount,setCloudflareAccount]=useState("");
   const [sessionSearch,setSessionSearch]=useState("");
   const searchSequence=useRef(0);
+  const searchAbortRef=useRef<AbortController|null>(null);
+  const searchInputTouched=useRef(false);
   const [messages,setMessages]=useState<CouncilMessage[]>([]);
   const [providers,setProviders]=useState<Provider[]>([]);
   const [sessions,setSessions]=useState<SavedSession[]>([]);
@@ -205,7 +208,8 @@ export default function Home() {
   },[]);
   useEffect(()=>{if(!preferencesLoaded.current)return;try{localStorage.setItem("ai-council:participant-settings",JSON.stringify({active:providerActive,roles:providerRoles}));}catch{}},[providerActive,providerRoles]);
   useEffect(()=>{
-    if(!(completed||stopped||streamFailed)||!activePrompt.trim()||messages.length<=lastSavedCount.current||savingSession.current) return;
+    if((!busy&&!(completed||stopped||streamFailed))||!activePrompt.trim()||messages.length<=lastSavedCount.current||savingSession.current) return;
+    const saveTimer=window.setTimeout(()=>{
     const snapshot=messages;
     const existingId=currentSessionId;
     const expectedVersion=sessionVersion;
@@ -219,7 +223,7 @@ export default function Home() {
       const title=cleanTitle.charAt(0).toUpperCase()+cleanTitle.slice(1,72);
       const originalPrompt=existingEntry?.prompt||activePrompt.trim();
       const isCloudSession=Boolean(existingId&&expectedVersion);
-      const payload={title,mode,rounds:Math.max(rounds,currentRound,1),status:completed?"completed":"interrupted",transcript:toStoredTranscript(snapshot)};
+      const payload={title,mode,rounds:Math.max(rounds,currentRound,1),status:busy?"active":completed?"completed":"interrupted",transcript:toStoredTranscript(snapshot)};
       const response=await fetch(isCloudSession?`/api/v1/sessions/${existingId}`:"/api/v1/sessions",{
         method:isCloudSession?"PATCH":"POST",
         headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
@@ -235,8 +239,33 @@ export default function Home() {
       setSessionVersion(result.version);
       const entry:SavedSession={id:result.id,title:result.title||title,prompt:originalPrompt,mode,updatedAt:result.updated_at||new Date().toISOString(),messages:snapshot,version:result.version,rounds:result.rounds,status:result.status};
       setSessions(previous=>[entry,...previous.filter(item=>item.id!==result.id&&item.id!==existingId)].slice(0,30));
-    })().catch(error=>setError(error instanceof Error?error.message:"Unable to save this conversation.")).finally(()=>{savingSession.current=false;});
-  },[messages,activePrompt,mode,currentSessionId,sessionVersion,rounds,currentRound,completed,stopped,streamFailed,sessions]);
+    })().catch(error=>{
+      const message=error instanceof Error?error.message:"Unable to save this conversation.";
+      if(/invalid or expired neon session|session expired|sign in again/i.test(message)){
+        const localId=existingId?.startsWith("local-")?existingId:`local-${Date.now()}`;
+        const prior=sessions.find(item=>item.id===existingId);
+        const localEntry:SavedSession={
+          id:localId,
+          title:prior?.title||activePrompt.trim().replace(/\s+/g," ").slice(0,72)||"Recovered conversation",
+          prompt:prior?.prompt||activePrompt.trim(),
+          mode,
+          updatedAt:new Date().toISOString(),
+          messages:snapshot,
+          rounds:Math.max(rounds,currentRound,1),
+          status:completed?"completed":"interrupted",
+        };
+        lastSavedCount.current=snapshot.length;
+        setCurrentSessionId(localId);
+        setSessionVersion(null);
+        setSessions(previous=>[localEntry,...previous.filter(item=>item.id!==localId)].slice(0,30));
+        setError("Your sign-in expired. This conversation is saved on this device. Sign in to sync it to your account.");
+      }else{
+        setError(message);
+      }
+    }).finally(()=>{savingSession.current=false;});
+    },busy?1500:0);
+    return ()=>window.clearTimeout(saveTimer);
+  },[messages,activePrompt,mode,currentSessionId,sessionVersion,rounds,currentRound,completed,stopped,streamFailed,sessions,busy]);
   useEffect(()=>{
     let active=true;
     fetch("/api/v1/capabilities").then(async r=>{if(!r.ok) throw new Error("API unavailable"); return r.json();})
@@ -248,6 +277,8 @@ export default function Home() {
   function handleFeedScroll(){ const node=feedRef.current; if(!node)return; const distance=node.scrollHeight-node.scrollTop-node.clientHeight; setUserScrolledUp(distance>120); }
 
   async function searchCloudSessions(rawQuery:string){
+    searchAbortRef.current?.abort();
+    const controller=new AbortController();searchAbortRef.current=controller;
     const sequence=++searchSequence.current;
     const query=rawQuery.trim().slice(0,120);
     try{
@@ -256,7 +287,7 @@ export default function Home() {
       if(!token||sequence!==searchSequence.current)return;
       const response=await fetch("/api/v1/sessions"+(query?"?q="+encodeURIComponent(query):""),{
         headers:{Authorization:"Bearer "+token},
-        cache:"no-store",
+        cache:"no-store",signal:controller.signal,
       });
       if(!response.ok)throw new Error("Conversation search is unavailable.");
       const body=await response.json();
@@ -279,13 +310,40 @@ export default function Home() {
     }
   }
 
+  
+  async function syncLocalSession(session:SavedSession){
+    if(!session.id.startsWith("local-"))return;
+    try{
+      const {data:authSession}=await authClient.getSession();
+      const token=authSession?.session?.token;
+      if(!token)throw new Error("Sign in before syncing this recovered conversation.");
+      const response=await fetch("/api/v1/sessions",{
+        method:"POST",
+        headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
+        body:JSON.stringify({title:session.title,mode:session.mode,rounds:Math.max(session.rounds||1,1),status:session.status==="completed"?"completed":"interrupted",transcript:toStoredTranscript(session.messages)}),
+      });
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.detail||"Unable to sync this recovered conversation.");
+      const synced:SavedSession={...session,id:result.id,version:result.version,updatedAt:result.updated_at||new Date().toISOString(),status:result.status};
+      setSessions(previous=>[synced,...previous.filter(item=>item.id!==session.id&&item.id!==result.id)].slice(0,50));
+      if(currentSessionId===session.id){setCurrentSessionId(result.id);setSessionVersion(result.version);lastSavedCount.current=session.messages.length;}
+      setError("Recovered conversation synced to your account.");
+    }catch(error){setError(error instanceof Error?error.message:"Unable to sync this recovered conversation.");}
+  }
+
+  useEffect(()=>{
+    if(!searchInputTouched.current)return;
+    const timer=window.setTimeout(()=>{void searchCloudSessions(sessionSearch);},350);
+    return ()=>window.clearTimeout(timer);
+  },[sessionSearch]);
+
   async function startCouncil(overridePrompt?: string, historyOverride?: CouncilMessage[], preserveSession=false) {
     const requestPrompt=(overridePrompt??prompt).trim();
     if(!requestPrompt||busy) return;
     if(savingSession.current){setError("Your previous session is still saving. Try again in a moment.");return;}
     const runId=++runSequence.current;
     const currentMessages=historyOverride??messages;
-    const continuing=currentMessages.some(m=>m.type==="session_finished")||preserveSession||preserveSessionForNextSend;
+    const continuing=currentMessages.some(m=>["session_finished","session_stopped","session_error"].includes(m.type))||preserveSession||preserveSessionForNextSend;
     const previousMessages=currentMessages;
     const previousRound=previousMessages.filter(m=>m.type==="message").reduce((n,m)=>Math.max(n,m.round||1),0);
     if(continuing&&previousRound>=5){setError("This session has reached the five-round cap. Start a new session to continue.");return;}
@@ -300,7 +358,7 @@ export default function Home() {
       const {data:authSession,error:authError}=await authClient.getSession();
       const jwt=authSession?.session?.token;
       if(authError||!jwt) throw new Error("Your session expired. Sign in again to continue.");
-      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,mode,rounds:continuing&&previousRound>0?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
+      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,session_id:continuing&&currentSessionId&&!currentSessionId.startsWith("local-")?currentSessionId:null,context_event_count:continuing?toStoredTranscript(previousMessages).length:0,mode,rounds:continuing&&previousRound>0?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
       if(!response.ok){let detail=`Council API returned ${response.status}`;try{const body=await response.json();detail=body.detail||detail;}catch{}if(response.status===401||/invalid or expired neon session/i.test(detail)){try{await authClient.signOut();}catch{}throw new Error("Your sign-in expired. Sign in again, then resend your message. Your message is still visible above.");}throw new Error(detail);}
       if(!response.body) throw new Error("The server did not open a response stream.");
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",sawFinished=false;
@@ -368,25 +426,27 @@ export default function Home() {
     if(currentSessionId===id){runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setCurrentSessionId(null);setSessionVersion(null);setPreserveSessionForNextSend(false);lastSavedCount.current=0;setMessages([]);setActivePrompt("");setPrompt("");}
   }
   async function exportHistory(format:"json"|"markdown"){
-    let detailed=sessions;
     try{
       const {data:authSession}=await authClient.getSession();
       const token=authSession?.session?.token;
-      if(token){
-        detailed=await Promise.all(sessions.map(async session=>{
-          if(!session.version)return session;
-          try{
-            const response=await fetch(`/api/v1/sessions/${session.id}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
-            if(!response.ok)return session;
-            const data=await response.json();
-            return {...session,prompt:fromStoredTranscript(data.transcript||[],data.status).find(message=>message.type==="user_prompt")?.content||session.prompt,messages:fromStoredTranscript(data.transcript||[],data.status)};
-          }catch{return session;}
-        }));
-      }
-    }catch{}
-    const content=format==="json"?JSON.stringify(detailed,null,2):detailed.map(session=>`# ${session.title}\n\nMode: ${session.mode}\nUpdated: ${session.updatedAt}\n\n${session.messages.filter(m=>["user_prompt","message","round_summary","synthesis","provider_error","summary_error","session_error","session_stopped"].includes(m.type)).map(m=>m.type==="user_prompt"?`## You\n\n${m.content}`:m.type==="round_summary"?`## Moderator summary — Round ${m.round}\n\n${m.content}`:m.type==="synthesis"?`## Council synthesis\n\n${m.content}`:m.type==="provider_error"?`## ${m.model_name||"Provider"} unavailable\n\n${m.error}`:m.type==="summary_error"?`## Summary unavailable\n\n${m.error}`:m.type==="session_error"?`## Session error\n\n${m.error}`:m.type==="session_stopped"?"## Session stopped":`## ${m.model_name||"Council"}\n\n${m.content}`).join("\n\n---\n\n")}`).join("\n\n---\n\n");
-    const blob=new Blob([content],{type:format==="json"?"application/json":"text/markdown"});
-    const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ai-council-history.${format==="json"?"json":"md"}`;a.click();URL.revokeObjectURL(url);
+      if(!token)throw new Error("Sign in again before exporting your account history.");
+      const response=await fetch("/api/v1/account/export",{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
+      const payload=await response.json();
+      if(!response.ok)throw new Error(payload.detail||"The account export could not be completed. No partial file was downloaded.");
+      const rows=payload?.data?.council_sessions;
+      if(!Array.isArray(rows))throw new Error("The export response did not contain a complete conversation archive.");
+      const cloudSessions:SavedSession[]=rows.map((row:any)=>({
+        id:row.id,title:row.title,prompt:fromStoredTranscript(row.transcript||[],row.status).find(message=>message.type==="user_prompt")?.content||row.title,
+        mode:row.mode,updatedAt:row.updated_at||row.last_active_at||row.created_at||new Date().toISOString(),
+        messages:fromStoredTranscript(row.transcript||[],row.status),version:row.version,rounds:row.rounds,status:row.status,
+      }));
+      const localSessions=sessions.filter(session=>!session.version);
+      const detailed=[...cloudSessions,...localSessions];
+      const content=format==="json"?JSON.stringify({exported_at:payload.exported_at,complete:payload.complete===true,sessions:detailed},null,2):detailed.map(session=>`# ${session.title}\n\nMode: ${session.mode}\nUpdated: ${session.updatedAt}\n\n${session.messages.filter(m=>["user_prompt","message","round_summary","synthesis","provider_error","summary_error","session_error","session_stopped"].includes(m.type)).map(m=>m.type==="user_prompt"?`## You\n\n${m.content}`:m.type==="round_summary"?`## Moderator summary — Round ${m.round}\n\n${m.content}`:m.type==="synthesis"?`## Council synthesis\n\n${m.content}`:m.type==="provider_error"?`## ${m.model_name||"Provider"} unavailable\n\n${m.error}`:m.type==="summary_error"?`## Summary unavailable\n\n${m.error}`:m.type==="session_error"?`## Session error\n\n${m.error}`:m.type==="session_stopped"?"## Session stopped":`## ${m.model_name||"Council"}\n\n${m.content}`).join("\n\n---\n\n")}`).join("\n\n---\n\n");
+      const blob=new Blob([content],{type:format==="json"?"application/json":"text/markdown"});
+      const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ai-council-history.${format==="json"?"json":"md"}`;a.click();URL.revokeObjectURL(url);
+      setError("");
+    }catch(error){setError(error instanceof Error?error.message:"Unable to export complete conversation history.");}
   }
   function clearHistory(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}if(!window.confirm("Clear the local session cache and reset the current conversation? Cloud sessions in your account will remain available."))return;runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setSessions(previous=>previous.filter(item=>item.version));setCurrentSessionId(null);setSessionVersion(null);setPreserveSessionForNextSend(false);lastSavedCount.current=0;setMessages([]);setPrompt("");setActivePrompt("");setError("");}
   function addByok(){if(!byokKey.trim()||activeProviders.length>=5||byokProviders.length>=4)return;const defaults:Record<string,{name:string,model:string}>={groq:{name:"GPT OSS 20B via Groq (BYOK)",model:"openai/gpt-oss-20b"},google:{name:"Gemini Flash via Google AI Studio (BYOK)",model:"gemini-3.1-flash-lite"},openrouter:{name:"OpenRouter Free (BYOK)",model:"openrouter/free"},cloudflare:{name:"Llama 3.1 8B via Cloudflare (BYOK)",model:"@cf/meta/llama-3.1-8b-instruct-fast"}};const meta=defaults[byokVendor];if(!meta)return;if(byokVendor==="cloudflare"&&!cloudflareAccount.trim())return;const id=`byok-${byokVendor}-${Date.now()}`;setByokProviders(prev=>[...prev,{id,vendor:byokVendor,name:meta.name,model:meta.model,api_key:byokKey.trim(),account_id:cloudflareAccount.trim()}]);setProviderActive(prev=>({...prev,[id]:true}));setByokKey("");setCloudflareAccount("");setShowByok(false);}
@@ -467,7 +527,7 @@ export default function Home() {
        {(mobileTab==="sessions"||showGroupInfo)&&<button className="drawer-backdrop" aria-label="Close sidebar" onClick={()=>{setMobileTab("chat");setShowGroupInfo(false);}}/>}
       <aside className={mobileTab==="sessions"?"left-rail mobile-open":"left-rail"}>
         <div className="drawer-heading"><strong>AI Council</strong><button className="drawer-close" onClick={()=>setMobileTab("chat")} aria-label="Close sessions"><X size={17}/></button></div><button className="new-session" onClick={newSession}><Plus size={14}/> New Council Session</button>
-        <div className="rail-label">RECENT SESSIONS <span className="history-local">ACCOUNT SYNC</span></div><input className="history-search" value={sessionSearch} maxLength={120} onChange={e=>{const value=e.target.value;setSessionSearch(value);void searchCloudSessions(value);}} placeholder="Search all conversations…" aria-label="Search all saved conversations"/><div className={messages.length?"session-item active":"session-item"}><i/> <span>{activePrompt.trim()?activePrompt.trim().slice(0,36):"New council session"}</span><small>{busy?"LIVE":stopped?"STOPPED":streamFailed?"ERROR":completed?"DONE":"NEW"}</small></div>{sessions.map(session=><div className="history-row" key={session.id}><button className="history-item" onClick={()=>openSession(session)} title={session.title}><span>{session.title}</span><small>{new Date(session.updatedAt).toLocaleDateString()}</small></button><button className="rename-session" onClick={()=>renameSession(session)} aria-label={"Rename "+session.title} title="Rename session">Rename</button><button className="delete-session" onClick={()=>deleteSession(session.id)} aria-label={"Delete "+session.title} title="Delete session"><X size={13}/></button></div>)}{sessions.length===0&&<p className="history-empty">Completed conversations will sync to your account.</p>}
+        <div className="rail-label">RECENT SESSIONS <span className="history-local">ACCOUNT SYNC</span></div><input className="history-search" value={sessionSearch} maxLength={120} onChange={e=>{searchInputTouched.current=true;setSessionSearch(e.target.value);}} placeholder="Search all conversations…" aria-label="Search all saved conversations"/><div className={messages.length?"session-item active":"session-item"}><i/> <span>{activePrompt.trim()?activePrompt.trim().slice(0,36):"New council session"}</span><small>{busy?"LIVE":stopped?"STOPPED":streamFailed?"ERROR":completed?"DONE":"NEW"}</small></div>{sessions.map(session=><div className="history-row" key={session.id}><button className="history-item" onClick={()=>openSession(session)} title={session.title}><span>{session.title}</span><small>{new Date(session.updatedAt).toLocaleDateString()}</small></button>{session.id.startsWith("local-")&&<button className="rename-session" onClick={()=>void syncLocalSession(session)} title="Sync recovered conversation">Sync</button>}<button className="rename-session" onClick={()=>renameSession(session)} aria-label={"Rename "+session.title} title="Rename session">Rename</button><button className="delete-session" onClick={()=>deleteSession(session.id)} aria-label={"Delete "+session.title} title="Delete session"><X size={13}/></button></div>)}{sessions.length===0&&<p className="history-empty">Completed conversations will sync to your account.</p>}
         <div className="rail-label mode-label">DISCUSSION MODE</div><div className="mode-list">{MODES.map(m=><button key={m[0]} className={mode===m[0]?"mode-option selected":"mode-option"} onClick={()=>{setMode(m[0]);setMobileTab("chat");}} disabled={busy}><span>{m[1]}</span><small>{m[2]}</small></button>)}</div>
         <div className="provider-hub"><div className="rail-label">PROVIDER HUB</div><strong>{visibleProviders.length} configured · {activeProviders.length} active</strong><p>Groq · Google · Cloudflare · OpenRouter</p><small>Configured endpoints only</small></div>
       </aside>

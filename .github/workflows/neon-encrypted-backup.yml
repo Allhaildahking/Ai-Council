@@ -15,40 +15,74 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: restore-test-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
-      - name: Check backup configuration
-        id: config
+      - name: Require backup and restore-verification configuration
         env:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
         run: |
-          if [ -n "$DATABASE_URL" ] && [ -n "$AGE_RECIPIENT" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Automated database backup is not active. Configure the NEON_DATABASE_URL Actions secret and BACKUP_AGE_RECIPIENT Actions variable. Keep the age private key offline."
-          fi
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "::error::Configure the NEON_DATABASE_URL Actions secret."; exit 1; }
+          test -n "$AGE_RECIPIENT" || { echo "::error::Configure the BACKUP_AGE_RECIPIENT Actions variable."; exit 1; }
+          test -n "$AGE_IDENTITY" || { echo "::error::Configure BACKUP_AGE_IDENTITY as an Actions secret for restore verification."; exit 1; }
       - name: Install PostgreSQL client and age
-        if: steps.config.outputs.ready == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client age
-      - name: Create encrypted logical backup
-        if: steps.config.outputs.ready == 'true'
+      - name: Create encrypted backup
+        id: backup
         env:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
         run: |
           set -euo pipefail
           mkdir -p backup
-          pg_dump --no-owner --no-acl "$DATABASE_URL" | age -r "$AGE_RECIPIENT" -o "backup/ai-council-$(date -u +%Y%m%dT%H%M%SZ).sql.age"
-          test -s backup/*.sql.age
-      - name: Upload encrypted backup artifact
-        if: steps.config.outputs.ready == 'true'
+          file="backup/ai-council-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
+          pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" | age -r "$AGE_RECIPIENT" -o "$file"
+          test -s "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - name: Decrypt, inspect, and restore-test the backup
+        env:
+          AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          BACKUP_FILE: ${{ steps.backup.outputs.file }}
+          PGPASSWORD: restore-test-password
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+        run: |
+          set -euo pipefail
+          identity="$RUNNER_TEMP/backup-age-identity"
+          archive="$RUNNER_TEMP/ai-council-restore-test.dump"
+          printf '%s\n' "$AGE_IDENTITY" > "$identity"
+          chmod 600 "$identity"
+          age --decrypt --identity "$identity" "$BACKUP_FILE" > "$archive"
+          test -s "$archive"
+          pg_restore --list "$archive" > "$RUNNER_TEMP/restore-list.txt"
+          grep -q "TABLE DATA" "$RUNNER_TEMP/restore-list.txt"
+          createdb ai_council_restore_test
+          pg_restore --exit-on-error --no-owner --no-acl --dbname=ai_council_restore_test "$archive"
+          psql --dbname=ai_council_restore_test --tuples-only --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" | grep -Eq '[1-9]'
+          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 16 test database."
+      - name: Upload verified encrypted backup
         uses: actions/upload-artifact@v4
         with:
-          name: ai-council-encrypted-neon-backup-${{ github.run_id }}
-          path: backup/*.sql.age
+          name: ai-council-verified-neon-backup-${{ github.run_id }}
+          path: ${{ steps.backup.outputs.file }}
           if-no-files-found: error
           retention-days: 14

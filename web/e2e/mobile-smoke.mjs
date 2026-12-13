@@ -21,8 +21,8 @@ try {
       await page.close();
       continue;
     }
-    await page.locator("h1").waitFor({ state: "visible", timeout: 10000 });
-    for (const selector of ['input[type="email"]', 'input[type="password"]', 'button[type="submit"]']) {
+    await page.locator("h1:visible, h2:visible").first().waitFor({ state: "visible", timeout: 10000 });
+    for (const selector of ['input[type="email"]', 'input[type="password"]', 'button[type="submit"]', 'button[data-auth-provider="google"]', 'button[data-auth-provider="apple"]']) {
       if (!(await page.locator(selector).isVisible())) failures.push(`${viewport.name}: missing visible ${selector}`);
     }
     const layout = await page.evaluate(() => ({
