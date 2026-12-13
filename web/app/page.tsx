@@ -242,7 +242,7 @@ export default function Home() {
         const prior=sessions.find(item=>item.id===existingId);
         const localEntry:SavedSession={
           id:localId,
-          title:prior?.title||activePrompt.trim().replace(/\\s+/g," ").slice(0,72)||"Recovered conversation",
+          title:prior?.title||activePrompt.trim().replace(/\s+/g," ").slice(0,72)||"Recovered conversation",
           prompt:prior?.prompt||activePrompt.trim(),
           mode,
           updatedAt:new Date().toISOString(),
