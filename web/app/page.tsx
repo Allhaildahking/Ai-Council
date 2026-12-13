@@ -156,6 +156,7 @@ export default function Home() {
   const visibleProviders=[...providers,...byokProviders];
   const activeProviders=visibleProviders.filter(p=>providerActive[p.id]!==false);
   const currentRound=messages.filter(m=>m.type==="message").reduce((n,m)=>Math.max(n,m.round||1),0);
+  const totalTokens=messages.reduce((total,message)=>total+(message.usage?.total_tokens||0),0);
   const lastEventType=messages[messages.length-1]?.type;
   const completed=lastEventType==="session_finished";
   const stopped=lastEventType==="session_stopped";
