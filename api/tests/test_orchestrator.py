@@ -139,7 +139,7 @@ def test_concise_request_is_enforced_for_members_without_extra_summary(monkeypat
     calls = []
 
     async def fake_complete(provider, messages, max_tokens):
-        calls.append((provider["name"], messages[0]["content"], messages[-1]["content"], max_tokens))
+        calls.append((provider["name"], messages[0]["content"], max_tokens))
         return f"{provider['name']}: First sentence. Extra explanation and verdict."
 
     monkeypatch.setattr(orchestrator, "complete", fake_complete)
@@ -320,7 +320,7 @@ def test_round_summary_uses_moderator_and_emits_five_bucket_instruction(monkeypa
     calls = []
 
     async def fake_complete(provider, messages, max_tokens):
-        calls.append((provider["name"], messages[0]["content"], max_tokens))
+        calls.append((provider["name"], messages[0]["content"], messages[-1]["content"], max_tokens)
         if "neutral Council moderator" in messages[0]["content"]:
             return "Agreements\n- Shared goal\nDisagreements\n- Timeline\nEvidence\n- Test results\nUnresolved Questions\n- Cost\nNext Steps\n- Prototype"
         return f"Reply from {provider['name']}"
