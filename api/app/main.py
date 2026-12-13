@@ -854,6 +854,9 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
                 if not isinstance(item, dict):
                     continue
                 role, content = item.get("role"), item.get("content", "")
+                event_type = item.get("type")
+                if event_type in {"session_error", "session_stopped", "provider_error", "summary_error", "web_sources"}:
+                    continue
                 if role in ("user", "assistant") and isinstance(content, str) and content.strip():
                     safe_context.append({"role": role, "content": content[:6000]})
     else:
