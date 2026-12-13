@@ -96,6 +96,39 @@ def test_complete_retries_only_the_rate_limited_provider(monkeypatch):
     assert result == "Recovered answer."
     assert len(calls) == 2
 
+def test_complete_retries_transient_transport_failure(monkeypatch):
+    attempts = []
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def post(self, url, headers, json):
+            attempts.append(json["model"])
+            if len(attempts) == 1:
+                raise httpx.ConnectError("temporary network failure")
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": "Recovered after network retry."}, "finish_reason": "stop"}]
+            })
+
+    async def no_wait(_delay):
+        return None
+
+    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda timeout: FakeClient())
+    monkeypatch.setattr(providers.asyncio, "sleep", no_wait)
+    result = asyncio.run(providers.complete(
+        {"id":"seat-a","name":"Seat A","base_url":"https://provider.example/v1","api_key":"test-key","model":"primary"},
+        [{"role":"user","content":"Test"}],
+        300,
+    ))
+
+    assert result == "Recovered after network retry."
+    assert attempts == ["primary", "primary"]
+
+
 def test_complete_records_token_usage_and_served_model(monkeypatch):
     class FakeClient:
         async def __aenter__(self):
