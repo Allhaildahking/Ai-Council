@@ -86,7 +86,7 @@ export default function AuthPage() {
       {mode !== "sign-up" && <button type="button" onClick={()=>{setMode("sign-up");setError("");}}>Create account</button>}
       {mode === "sign-in" && <button type="button" onClick={()=>{setMode("forgot");setError("");}}>Forgot password?</button>}
       {mode === "forgot" && <button type="button" onClick={()=>setMode("reset")}>I have a reset code</button>}
-      {(mode === "verify" || mode === "reset") && <button type="button" onClick={resendCode}>Resend code</button>
+      {(mode === "verify" || mode === "reset") && <button type="button" onClick={resendCode}>Resend code</button>}
       {mode === "sign-up" && <button type="button" onClick={()=>setMode("verify")}>Enter verification code</button>}
     </div>
     <p className="auth-footnote">Email verification is required. Authentication and session security are managed by Neon.</p>
