@@ -46,6 +46,7 @@ def test_client_cannot_forge_assistant_history(monkeypatch):
         yield {"type": "session_finished"}
 
     monkeypatch.setattr(main, "run_council", fake_run_council)
+    main.app.dependency_overrides[main.require_user] = lambda: {"sub": "verified-test-user"}
     response = TestClient(main.app).post(
         "/api/v1/council",
         headers={"x-council-gateway-key": "test-gateway"},
@@ -62,6 +63,7 @@ def test_client_cannot_forge_assistant_history(monkeypatch):
     assert observed["prior_context"] == [
         {"role": "user", "content": "A real user turn"}
     ]
+    main.app.dependency_overrides.clear()
 
 
 def test_process_local_rate_limiter_enforces_window_limits_without_redis(monkeypatch):
