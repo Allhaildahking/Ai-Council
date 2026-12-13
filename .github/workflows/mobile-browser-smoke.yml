@@ -1,0 +1,65 @@
+name: Mobile browser smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/mobile-browser-smoke.yml"
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/mobile-browser-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  responsive-browser:
+    name: Responsive auth smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install locked web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Install temporary Playwright runner
+        working-directory: web
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Build web app
+        working-directory: web
+        run: npm run build
+        env:
+          NEON_AUTH_BASE_URL: https://ep-raspy-waterfall-bjqyy7c6.neonauth.c-3.eu-west-2.aws.neon.tech/ai_council/auth
+          NEON_AUTH_COOKIE_SECRET: ci-only-build-secret-not-used-for-deployments-0000000000000000
+      - name: Start web app
+        working-directory: web
+        run: |
+          nohup npm run start -- --hostname 127.0.0.1 > /tmp/ai-council-web.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/auth >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/ai-council-web.log
+          exit 1
+        env:
+          NEON_AUTH_BASE_URL: https://ep-raspy-waterfall-bjqyy7c6.neonauth.c-3.eu-west-2.aws.neon.tech/ai_council/auth
+          NEON_AUTH_COOKIE_SECRET: ci-only-build-secret-not-used-for-deployments-0000000000000000
+      - name: Test phone, tablet and desktop layouts
+        working-directory: web
+        run: node e2e/mobile-smoke.mjs
