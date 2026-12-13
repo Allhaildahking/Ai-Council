@@ -322,6 +322,7 @@ def should_search_web(prompt: str, manual_search: bool = False) -> bool:
 class CouncilRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     session_id: UUID | None = None
+    context_event_count: int | None = Field(default=None, ge=0, le=100)
     # roundtable and synthesis remain accepted for backwards compatibility.
     mode: str = Field(default="open_council", pattern="^(debate|open_council|research|expert|decision|autonomous|trading_council|roundtable|synthesis)$")
     rounds: int = Field(default=1, ge=1, le=5)
@@ -845,6 +846,10 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
             raise HTTPException(status_code=503, detail="Unable to load trusted conversation context.") from exc
         transcript = stored_session.get("transcript", [])
         if isinstance(transcript, list):
+            # Edit/regenerate sends the retained prefix length. A browser may
+            # shorten its own history, but cannot inject assistant messages.
+            if request.context_event_count is not None:
+                transcript = transcript[:request.context_event_count]
             for item in transcript[-32:]:
                 if not isinstance(item, dict):
                     continue
