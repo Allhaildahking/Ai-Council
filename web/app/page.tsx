@@ -133,6 +133,7 @@ export default function Home() {
   const [byokKey,setByokKey]=useState("");
   const [cloudflareAccount,setCloudflareAccount]=useState("");
   const [sessionSearch,setSessionSearch]=useState("");
+  const searchSequence=useRef(0);
   const [messages,setMessages]=useState<CouncilMessage[]>([]);
   const [providers,setProviders]=useState<Provider[]>([]);
   const [sessions,setSessions]=useState<SavedSession[]>([]);
@@ -165,6 +166,7 @@ export default function Home() {
   useEffect(()=>{
     let active=true;
     async function loadSessions(){
+      const initialSearchSequence=searchSequence.current;
       let localSessions: SavedSession[]=[];
       try {
         const saved=localStorage.getItem("ai-council:sessions");
@@ -184,9 +186,9 @@ export default function Home() {
         const cloudSessions: SavedSession[]=(body.sessions||[]).map((row:any)=>({
           id:row.id,title:row.title,prompt:row.title,mode:row.mode,updatedAt:row.updated_at||row.last_active_at||row.created_at||new Date().toISOString(),messages:[],version:row.version,rounds:row.rounds,status:row.status
         }));
-        if(active) setSessions(previous=>{
-          const localOnly=previous.filter(item=>!cloudSessions.some(cloud=>cloud.id===item.id));
-          return [...cloudSessions,...localOnly].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,30);
+        if(active && searchSequence.current===initialSearchSequence) setSessions(previous=>{
+          const localOnly=previous.filter(item=>!item.version);
+          return [...cloudSessions,...localOnly].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)).slice(0,50);
         });
       } catch {}
     }
