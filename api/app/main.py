@@ -416,20 +416,41 @@ async def export_account_data(
         "integration_audit_log": "id,integration,event_type,resource_ref,metadata,created_at",
     }
     exported: dict[str, list[dict]] = {}
+    page_size = 500
+    max_rows_per_table = 5000
     try:
         async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
             for table, columns in selections.items():
-                response = await client.get(
-                    f"{base}/{table}",
-                    params={"select": columns, "limit": "1000"},
-                    headers={"Authorization": authorization, "Accept": "application/json"},
-                )
-                if response.status_code != 200:
-                    raise HTTPException(status_code=503, detail="Unable to export account data right now.")
-                rows = response.json()
-                if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-                    raise HTTPException(status_code=503, detail="The data service returned an invalid export.")
-                exported[table] = rows
+                table_rows: list[dict] = []
+                offset = 0
+                while True:
+                    response = await client.get(
+                        f"{base}/{table}",
+                        params={
+                            "select": columns,
+                            "order": "id.asc",
+                            "limit": str(page_size),
+                            "offset": str(offset),
+                        },
+                        headers={"Authorization": authorization, "Accept": "application/json"},
+                    )
+                    if response.status_code != 200:
+                        raise HTTPException(status_code=503, detail="Unable to export account data right now.")
+                    rows = response.json()
+                    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                        raise HTTPException(status_code=503, detail="The data service returned an invalid export.")
+                    if not rows:
+                        break
+                    table_rows.extend(rows)
+                    if len(table_rows) > max_rows_per_table:
+                        raise HTTPException(
+                            status_code=413,
+                            detail="This account export is larger than the current export limit. Contact support for a complete archive.",
+                        )
+                    if len(rows) < page_size:
+                        break
+                    offset += len(rows)
+                exported[table] = table_rows
     except HTTPException:
         raise
     except (httpx.HTTPError, ValueError, TypeError) as exc:
