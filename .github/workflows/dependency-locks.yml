@@ -51,6 +51,9 @@ jobs:
           npm ci
           npm audit
           npm run build
+        env:
+          NEON_AUTH_BASE_URL: https://ep-raspy-waterfall-bjqyy7c6.neonauth.c-3.eu-west-2.aws.neon.tech/ai_council/auth
+          NEON_AUTH_COOKIE_SECRET: ci-only-build-secret-not-used-for-deployments-0000000000000000
         working-directory: web
 
       - name: Verify locked API install
