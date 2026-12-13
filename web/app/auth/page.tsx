@@ -84,7 +84,7 @@ export default function AuthPage() {
     <div className="auth-switches">
       {mode !== "sign-in" && <button type="button" onClick={()=>{setMode("sign-in");setError("");}}>Sign in</button>}
       {mode !== "sign-up" && <button type="button" onClick={()=>{setMode("sign-up");setError("");}}>Create account</button>}
-      {mode === "sign-in" && <button type="button" onClick={()=>{setMode("forgot");setError("");}}>Forgot password?</button>}
+      {mode === "sign-in" && <><button type="button" onClick={()=>{setMode("forgot");setError("");}}>Forgot password?</button><button type="button" onClick={()=>{setMode("verify");setError("");}}>Verify email</button></>}
       {mode === "forgot" && <button type="button" onClick={()=>setMode("reset")}>I have a reset code</button>}
       {(mode === "verify" || mode === "reset") && <button type="button" onClick={resendCode}>Resend code</button>}
       {mode === "sign-up" && <button type="button" onClick={()=>setMode("verify")}>Enter verification code</button>}
