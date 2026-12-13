@@ -1,7 +1,7 @@
 """Free-first, server-side web search using Bing HTML results."""
 from html.parser import HTMLParser
 import base64
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 import re
 
 import httpx
@@ -44,28 +44,51 @@ class _ResultsParser(HTMLParser):
             self.capture = None
 
 
+def _host_is_domain(host: str | None, domain: str) -> bool:
+    """Match a DNS name or its true subdomains, never a lookalike suffix."""
+    if not host:
+        return False
+    normalized = host.rstrip(".").lower()
+    return normalized == domain or normalized.endswith("." + domain)
+
+
 def _clean_url(raw: str) -> str:
+    raw = raw.strip()
     if raw.startswith("//"):
         raw = "https:" + raw
-    parsed = urlparse(raw)
-    if parsed.hostname and parsed.hostname.endswith("duckduckgo.com"):
-        target = parse_qs(parsed.query).get("uddg", [""])[0]
-        if target:
-            raw = target
-            parsed = urlparse(raw)
-    if parsed.hostname and parsed.hostname.endswith("bing.com") and "/ck/a" in parsed.path:
-        encoded = parse_qs(parsed.query).get("u", [""])[0]
-        if encoded.startswith("a1"):
-            try:
-                raw = base64.urlsafe_b64decode(encoded[2:] + "==").decode("utf-8")
-                parsed = urlparse(raw)
-            except (ValueError, UnicodeDecodeError):
+    try:
+        parsed = urlsplit(raw)
+        host = parsed.hostname
+        # Only unwrap redirects from the actual search-provider domains.
+        if _host_is_domain(host, "duckduckgo.com"):
+            target = parse_qs(parsed.query).get("uddg", [""])[0]
+            if not target:
                 return ""
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raw = target
+            parsed = urlsplit(raw)
+            host = parsed.hostname
+        elif _host_is_domain(host, "bing.com") and parsed.path == "/ck/a":
+            encoded = parse_qs(parsed.query).get("u", [""])[0]
+            if encoded.startswith("a1"):
+                try:
+                    raw = base64.urlsafe_b64decode(encoded[2:] + "==").decode("utf-8")
+                except (ValueError, UnicodeDecodeError):
+                    return ""
+                parsed = urlsplit(raw)
+                host = parsed.hostname
+        # Reject malformed URLs, credentials, non-web schemes and provider
+        # redirectors. Host matching uses DNS-label boundaries, not substrings.
+        if parsed.scheme.lower() not in {"http", "https"} or not host:
+            return ""
+        if parsed.username is not None or parsed.password is not None:
+            return ""
+        if _host_is_domain(host, "duckduckgo.com") or _host_is_domain(host, "bing.com"):
+            return ""
+        # Force validation of malformed ports before returning the URL.
+        _ = parsed.port
+        return urlunsplit(parsed)[:2048]
+    except (ValueError, UnicodeError):
         return ""
-    if parsed.hostname.lower() in {"duckduckgo.com", "www.duckduckgo.com", "bing.com", "www.bing.com"}:
-        return ""
-    return raw[:2048]
 
 
 async def search_web(query: str, limit: int = 5) -> list[dict[str, str]]:
