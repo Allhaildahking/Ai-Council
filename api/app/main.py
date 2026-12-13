@@ -12,7 +12,7 @@ from uuid import UUID
 
 import httpx
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -556,6 +556,7 @@ def session_data_api_url() -> str:
 @app.get("/api/v1/sessions")
 async def list_sessions(
     http_request: Request,
+    q: str = Query(default="", max_length=120),
     _: None = Depends(require_gateway),
     user: dict = Depends(require_user),
 ):
@@ -564,11 +565,20 @@ async def list_sessions(
         identity=user["sub"],
     )
     try:
-        sessions = await session_store.list(
-            data_api_url=session_data_api_url(),
-            authorization=http_request.headers.get("authorization", ""),
-            limit=50,
-        )
+        search_query = q.strip()
+        if search_query:
+            sessions = await session_store.search(
+                data_api_url=session_data_api_url(),
+                authorization=http_request.headers.get("authorization", ""),
+                query=search_query,
+                limit=50,
+            )
+        else:
+            sessions = await session_store.list(
+                data_api_url=session_data_api_url(),
+                authorization=http_request.headers.get("authorization", ""),
+                limit=50,
+            )
         return {"sessions": sessions}
     except SessionStorageError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
