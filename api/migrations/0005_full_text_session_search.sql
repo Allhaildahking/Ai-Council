@@ -30,13 +30,13 @@ AS $$
         SELECT 1
         FROM pg_catalog.jsonb_array_elements(s.transcript) AS entry
         WHERE pg_catalog.strpos(
-          pg_catalog.lower(pg_catalog.coalesce(entry ->> 'content', '')),
+          pg_catalog.lower(COALESCE(entry ->> 'content', '')),
           pg_catalog.lower(pg_catalog.left(pg_catalog.btrim(p_query), 120))
         ) > 0
       )
     )
   ORDER BY s.updated_at DESC
-  LIMIT pg_catalog.least(pg_catalog.greatest(pg_catalog.coalesce(p_limit, 50), 1), 50);
+  LIMIT pg_catalog.least(pg_catalog.greatest(COALESCE(p_limit, 50), 1), 50);
 $$;
 
 REVOKE ALL ON FUNCTION public.search_council_sessions(text, integer) FROM PUBLIC;
