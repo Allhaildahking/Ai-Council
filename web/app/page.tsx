@@ -12,12 +12,19 @@ type SavedSession = { id: string; title: string; prompt: string; mode: string; u
 
 const STORED_EVENT_TYPES = new Set(["user_prompt","message","round_summary","synthesis","provider_error","summary_error","session_error","session_stopped","web_sources"]);
 function toStoredTranscript(messages: CouncilMessage[]) {
-  return messages.filter(message => STORED_EVENT_TYPES.has(message.type)).slice(-100).map(message => {
+  const allEvents=messages.filter(message => STORED_EVENT_TYPES.has(message.type));
+  const stored=allEvents.slice(-100).map(message => {
     const { type, content, error, ...metadata } = message;
     const role = type === "user_prompt" ? "user" : "assistant";
     const storedContent = (content || error || (type === "web_sources" ? "Web sources" : type === "session_stopped" ? "Session stopped" : type)).trim();
     return { role, content: storedContent, type, metadata: { ...metadata, ...(error ? { error } : {}) } };
   });
+  const encoder=new TextEncoder();
+  while(stored.length>1 && encoder.encode(JSON.stringify(stored)).byteLength>220000) stored.shift();
+  if(stored.length<allEvents.length && stored.length){
+    stored[0]={...stored[0],metadata:{...stored[0].metadata,transcript_truncated:true}};
+  }
+  return stored;
 }
 function fromStoredTranscript(transcript: Array<{role:string;content:string;type?:string;metadata?:Record<string,unknown>}>, status?: string): CouncilMessage[] {
   const restored = transcript.map(item => ({
