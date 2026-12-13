@@ -286,6 +286,7 @@ export default function Home() {
   function jumpToLive(){setUserScrolledUp(false);feedRef.current?.scrollTo({top:feedRef.current.scrollHeight,behavior:"smooth"});}
   function chooseStarter(value:string){setPrompt(value);void startCouncil(value);}
   async function deleteSession(id:string){
+    if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}
     const session=sessions.find(item=>item.id===id);
     if(session?.version){
       try{
@@ -320,7 +321,7 @@ export default function Home() {
     const blob=new Blob([content],{type:format==="json"?"application/json":"text/markdown"});
     const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ai-council-history.${format==="json"?"json":"md"}`;a.click();URL.revokeObjectURL(url);
   }
-  function clearHistory(){if(!window.confirm("Clear the local session cache and reset the current conversation? Cloud sessions in your account will remain available."))return;runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setSessions(previous=>previous.filter(item=>item.version));setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMessages([]);setPrompt("");setActivePrompt("");setError("");}
+  function clearHistory(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}if(!window.confirm("Clear the local session cache and reset the current conversation? Cloud sessions in your account will remain available."))return;runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setSessions(previous=>previous.filter(item=>item.version));setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMessages([]);setPrompt("");setActivePrompt("");setError("");}
   function addByok(){if(!byokKey.trim()||activeProviders.length>=5||byokProviders.length>=4)return;const defaults:Record<string,{name:string,model:string}>={groq:{name:"GPT OSS 20B via Groq (BYOK)",model:"openai/gpt-oss-20b"},google:{name:"Gemini Flash via Google AI Studio (BYOK)",model:"gemini-3.1-flash-lite"},openrouter:{name:"OpenRouter Free (BYOK)",model:"openrouter/free"},cloudflare:{name:"Llama 3.1 8B via Cloudflare (BYOK)",model:"@cf/meta/llama-3.1-8b-instruct-fast"}};const meta=defaults[byokVendor];if(!meta)return;if(byokVendor==="cloudflare"&&!cloudflareAccount.trim())return;const id=`byok-${byokVendor}-${Date.now()}`;setByokProviders(prev=>[...prev,{id,vendor:byokVendor,name:meta.name,model:meta.model,api_key:byokKey.trim(),account_id:cloudflareAccount.trim()}]);setProviderActive(prev=>({...prev,[id]:true}));setByokKey("");setCloudflareAccount("");setShowByok(false);}
   function removeByok(id:string){setByokProviders(previous=>previous.filter(p=>p.id!==id));setProviderActive(previous=>{const next={...previous};delete next[id];return next;});setProviderRoles(previous=>{const next={...previous};delete next[id];return next;});}
   function newSession(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setMessages([]);setPrompt("");setActivePrompt("");setError("");setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMobileTab("chat");}
