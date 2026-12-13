@@ -36,7 +36,7 @@ AS $$
       )
     )
   ORDER BY s.updated_at DESC
-  LIMIT pg_catalog.least(pg_catalog.greatest(COALESCE(p_limit, 50), 1), 50);
+  LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 50);
 $$;
 
 REVOKE ALL ON FUNCTION public.search_council_sessions(text, integer) FROM PUBLIC;
