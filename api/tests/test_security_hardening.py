@@ -34,6 +34,16 @@ def test_approval_capability_is_stored_as_one_way_sha256_hash():
     assert _token_hash(token + "-different") != hashed
 
 
+def test_account_export_rejects_requests_without_a_verified_user(monkeypatch):
+    monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "test-gateway")
+    monkeypatch.setenv("NEON_DATA_API_URL", "https://data.example.test/project/rest/v1")
+    response = TestClient(main.app).get(
+        "/api/v1/account/export",
+        headers={"x-council-gateway-key": "test-gateway"},
+    )
+    assert response.status_code == 401
+
+
 def test_council_rejects_requests_without_a_verified_user(monkeypatch):
     monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "test-gateway")
     monkeypatch.setenv("NEON_DATA_API_URL", "https://data.example.test/project/rest/v1")
