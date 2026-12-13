@@ -351,6 +351,40 @@ def test_round_summary_uses_moderator_and_emits_five_bucket_instruction(monkeypa
     assert calls[-1][2] == 600
 
 
+def test_intermediate_rounds_are_summaries_and_last_round_is_synthesis(monkeypatch):
+    moderator_tasks = []
+
+    async def fake_complete(provider, messages, max_tokens):
+        if "neutral Council moderator" in messages[0]["content"]:
+            moderator_tasks.append(messages[-1]["content"])
+            return "Agreements\n- Shared goal\nDisagreements\n- Timing\nEvidence\n- Transcript\nUnresolved Questions\n- Budget\nNext Steps\n- Test"
+        return f"Reply from {provider['name']}"
+
+    monkeypatch.setattr(orchestrator, "complete", fake_complete)
+    providers = [
+        {"id": "one", "name": "Model One", "model": "one"},
+        {"id": "two", "name": "Model Two", "model": "two", "role": "Moderator"},
+    ]
+
+    async def collect():
+        return [
+            event async for event in orchestrator.run_council(
+                prompt="Compare the proposals.",
+                mode="roundtable",
+                rounds=2,
+                max_tokens=300,
+                providers=providers,
+            )
+        ]
+
+    events = asyncio.run(collect())
+    summaries = [event for event in events if event["type"] in {"round_summary", "synthesis"}]
+    assert [event["type"] for event in summaries] == ["round_summary", "synthesis"]
+    assert [event["round"] for event in summaries] == [1, 2]
+    assert "this completed round only" in moderator_tasks[0]
+    assert "final five-bucket Council synthesis across all completed rounds" in moderator_tasks[1]
+
+
 def test_auto_summary_can_be_disabled_without_extra_moderator_call(monkeypatch):
     calls = []
 
