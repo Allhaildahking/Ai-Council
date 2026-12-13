@@ -59,12 +59,18 @@ export async function POST(request: NextRequest) {
     return Response.json({ detail: "Council request contains invalid JSON." }, { status: 400 });
   }
 
+  const authorization = request.headers.get("authorization") || "";
+  if (!/^Bearer\s+\S{20,16384}$/.test(authorization)) {
+    return Response.json({ detail: "A valid signed-in session is required." }, { status: 401 });
+  }
+
   const base = (process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || "https://ai-council-api-rqsy.onrender.com").replace(/\/+$/, "");
   try {
     const upstream = await fetch(`${base}/api/v1/council`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        "authorization": authorization,
         "accept": request.headers.get("accept") || "text/event-stream",
         ...(process.env.COUNCIL_GATEWAY_SECRET ? { "x-council-gateway-key": process.env.COUNCIL_GATEWAY_SECRET } : {}),
       },
