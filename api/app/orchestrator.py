@@ -294,20 +294,29 @@ async def run_council(
                     "content": (
                         f"You are the neutral Council moderator, powered by {moderator['name']}. "
                         "Synthesize only what the transcript supports. Do not invent agreement, evidence, "
-                        "or completed actions. Return exactly these five headings in order: "
-                        "Agreements; Disagreements; Evidence; Unresolved Questions; Next Steps. "
-                        "Use 'None established yet' when a bucket has no supported content. "
-                        "Preserve minority views and keep the report concise."
+                        "citations, confidence, or completed actions. Under Agreements, include only explicitly "
+                        "shared or independently corroborated claims; never infer agreement from silence. Under "
+                        "Disagreements, identify the competing positions and preserve minority views. Under Evidence, "
+                        "separate cited sources, empirical data, reasoning, and unsupported assertions; reproduce "
+                        "available source URLs accurately. Under Unresolved Questions, identify missing facts and "
+                        "assumptions. Under Next Steps, give practical and verifiable actions. Return exactly these "
+                        "five headings in order: Agreements; Disagreements; Evidence; Unresolved Questions; Next Steps. "
+                        "Use 'None established yet' when a bucket has no supported content. Keep the report concise."
                     ),
                 },
                 *transcript,
-                {"role": "user", "content": "Produce the five-bucket Council summary for the completed round above."},
+                {"role": "user", "content": (
+                    "Produce the final five-bucket Council synthesis across all completed rounds above. "
+                    "Update conclusions in light of the final round and retain unresolved disagreements."
+                    if round_number == total_rounds else
+                    "Produce the five-bucket Council summary for this completed round only; do not present it as the final verdict."
+                )},
             ]
             try:
                 summary_content = await complete(moderator, summary_messages, min(max_tokens, 700))
                 summary_content = _clean_visible_answer(summary_content, moderator["name"])
                 yield {
-                    "type": "round_summary",
+                    "type": "synthesis" if round_number == total_rounds else "round_summary",
                     "round": round_number,
                     "model_id": moderator["id"],
                     "model_name": moderator["name"],
