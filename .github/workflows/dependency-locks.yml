@@ -1,4 +1,5 @@
 name: Generate reproducible dependency locks
+# Keep lock regeneration active after the Neon Auth SDK / Next.js major-version update.
 
 on:
   push:
