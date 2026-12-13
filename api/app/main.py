@@ -319,6 +319,20 @@ SessionStatus = Literal["active", "completed", "interrupted"]
 class SessionMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=12000)
+    type: Literal[
+        "user_prompt", "message", "round_summary", "synthesis",
+        "provider_error", "summary_error", "session_error",
+        "session_stopped", "web_sources",
+    ] = "message"
+    metadata: dict = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def message_role_matches_type(self):
+        if self.type == "user_prompt" and self.role != "user":
+            raise ValueError("User prompt events must use the user role.")
+        if self.type != "user_prompt" and self.role != "assistant":
+            raise ValueError("Council events must use the assistant role.")
+        return self
 
     @field_validator("content")
     @classmethod
