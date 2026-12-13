@@ -12,6 +12,42 @@ DEFAULT_TIMEOUT = httpx.Timeout(75.0, connect=10.0)
 MAX_RETRY_AFTER_SECONDS = 30.0
 
 
+class ProviderUnavailableError(RuntimeError):
+    """A provider responded, but did not produce a usable completion."""
+
+
+def _nonnegative_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _normalize_usage(value: Any) -> dict[str, int] | None:
+    if not isinstance(value, dict):
+        return None
+    prompt = _nonnegative_int(value.get("prompt_tokens"))
+    completion = _nonnegative_int(value.get("completion_tokens"))
+    total = _nonnegative_int(value.get("total_tokens"))
+    details = value.get("completion_tokens_details")
+    reasoning = _nonnegative_int(details.get("reasoning_tokens")) if isinstance(details, dict) else None
+    normalized: dict[str, int] = {}
+    if prompt is not None:
+        normalized["prompt_tokens"] = prompt
+    if completion is not None:
+        normalized["completion_tokens"] = completion
+    if total is not None:
+        normalized["total_tokens"] = total
+    elif prompt is not None or completion is not None:
+        normalized["total_tokens"] = (prompt or 0) + (completion or 0)
+    if reasoning is not None:
+        normalized["reasoning_tokens"] = reasoning
+    return normalized or None
+
+
 def _retry_delay(response: httpx.Response, attempt: int) -> float | None:
     """Return a bounded delay for retryable responses, or None when retrying is futile."""
     if response.status_code == 429:
@@ -108,6 +144,7 @@ def _visible_text(content: Any) -> str:
 async def complete(provider: dict[str, Any], messages: list[dict[str, str]], max_tokens: int) -> str:
     """Complete a council turn, trying seat-local fallback models only on availability failures."""
     original_model = str(provider.get("model", "")).strip()
+    provider["usage"] = None
     # Once a seat succeeds on a fallback, pin that exact route for subsequent
     # rounds in this run. Do not retry the known-bad primary on every turn.
     pinned_model = str(provider.get("served_model", "")).strip()
@@ -199,9 +236,11 @@ async def complete(provider: dict[str, Any], messages: list[dict[str, str]], max
             try:
                 response = await send(payload)
                 data = response.json()
+                if not isinstance(data, dict):
+                    raise ProviderUnavailableError("Provider returned malformed completion data")
                 choices = data.get("choices") or []
                 if not choices:
-                    raise RuntimeError("Provider returned no completion choices")
+                    raise ProviderUnavailableError("Provider returned no completion choices")
                 choice = choices[0]
                 message = choice.get("message") or {}
                 content = _visible_text(message.get("content"))
@@ -211,6 +250,8 @@ async def complete(provider: dict[str, Any], messages: list[dict[str, str]], max
                     retry_payload["max_tokens"] = min(max(request_tokens * 3, 1200), 2400)
                     response = await send(retry_payload)
                     data = response.json()
+                    if not isinstance(data, dict):
+                        raise ProviderUnavailableError("Provider returned malformed completion data")
                     choices = data.get("choices") or []
                     choice = choices[0] if choices else {}
                     message = choice.get("message") or {}
@@ -222,13 +263,19 @@ async def complete(provider: dict[str, Any], messages: list[dict[str, str]], max
                     usage = data.get("usage") or {}
                     completion_tokens = usage.get("completion_tokens", "unknown")
                     reasoning_tokens = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", "unknown")
-                    raise RuntimeError(
+                    raise ProviderUnavailableError(
                         "Provider returned no user-visible text "
                         f"(finish_reason={finish_reason}, message_fields={message_fields}, "
                         f"completion_tokens={completion_tokens}, reasoning_tokens={reasoning_tokens})"
                     )
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_error = exc
+                retryable = True
+            except ProviderUnavailableError as exc:
+                last_error = exc
+                retryable = True
+            except (ValueError, TypeError, AttributeError) as exc:
+                last_error = ProviderUnavailableError("Provider returned malformed completion data")
                 retryable = True
             except Exception as exc:
                 last_error = exc
@@ -243,6 +290,7 @@ async def complete(provider: dict[str, Any], messages: list[dict[str, str]], max
 
         provider["served_model"] = model
         provider["used_fallback"] = model != original_model
+        provider["usage"] = _normalize_usage(data.get("usage"))
         return content
 
     raise last_error or RuntimeError("All configured provider models failed")
