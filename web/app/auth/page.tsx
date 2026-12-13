@@ -65,15 +65,6 @@ export default function AuthPage() {
     }
   }
 
-  async function signInWithProvider(provider:"google"|"apple") {
-    if (busy) return;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      await authClient.signIn.social({ provider, callbackURL: "/" });
-    } catch (caught) {
-      setError((caught instanceof Error ? caught.message : `Unable to sign in with ${provider}.`).slice(0,240));
-    } finally { setBusy(false); }
-  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -146,8 +137,8 @@ export default function AuthPage() {
           <p className="panel-description">{descriptions[mode]}</p>
 
           {(mode === "sign-in" || mode === "sign-up") && <div className="social-auth" aria-label="Continue with a social account">
-            <button type="button" data-auth-provider="google" disabled={busy} onClick={()=>void signInWithProvider("google")}>Continue with Google</button>
-            <button type="button" data-auth-provider="apple" disabled={busy} onClick={()=>void signInWithProvider("apple")}>Continue with Apple</button>
+            <button type="button" data-auth-provider="google" disabled title="Google sign-in is coming soon">Continue with Google · Coming soon</button>
+            <button type="button" data-auth-provider="apple" disabled title="Apple sign-in is coming soon">Continue with Apple · Coming soon</button>
           </div>}
 
           <form onSubmit={submit} className="auth-form">
