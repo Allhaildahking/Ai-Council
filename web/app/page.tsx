@@ -25,7 +25,7 @@ function fromStoredTranscript(transcript: Array<{role:string;content:string;type
     content: item.content,
     ...(item.metadata || {}),
   })) as CouncilMessage[];
-  if (status === "completed" || status === "interrupted") restored.push({ type: "session_finished" });
+  if (restored.length) restored.push({ type: "session_finished" });
   return restored;
 }
 
@@ -225,7 +225,7 @@ export default function Home() {
       const entry:SavedSession={id:result.id,title:result.title||title,prompt:originalPrompt,mode,updatedAt:result.updated_at||new Date().toISOString(),messages:snapshot,version:result.version,rounds:result.rounds,status:result.status};
       setSessions(previous=>[entry,...previous.filter(item=>item.id!==result.id&&item.id!==existingId)].slice(0,30));
     })().catch(error=>setError(error instanceof Error?error.message:"Unable to save this conversation.")).finally(()=>{savingSession.current=false;});
-  },[messages,activePrompt,mode,currentSessionId,sessionVersion,rounds,currentRound,completed,stopped,streamFailed]);
+  },[messages,activePrompt,mode,currentSessionId,sessionVersion,rounds,currentRound,completed,stopped,streamFailed,sessions]);
   useEffect(()=>{
     let active=true;
     fetch("/api/v1/capabilities").then(async r=>{if(!r.ok) throw new Error("API unavailable"); return r.json();})
