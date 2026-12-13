@@ -138,6 +138,7 @@ export default function Home() {
   const [sessions,setSessions]=useState<SavedSession[]>([]);
   const [currentSessionId,setCurrentSessionId]=useState<string|null>(null);
   const [sessionVersion,setSessionVersion]=useState<number|null>(null);
+  const [preserveSessionForNextSend,setPreserveSessionForNextSend]=useState(false);
   const [apiReady,setApiReady]=useState(false);
   const [apiLoading,setApiLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -243,27 +244,28 @@ export default function Home() {
   useEffect(()=>{ if(!userScrolledUp) feedRef.current?.scrollTo({top:feedRef.current.scrollHeight,behavior:"smooth"}); },[messages,userScrolledUp]);
   function handleFeedScroll(){ const node=feedRef.current; if(!node)return; const distance=node.scrollHeight-node.scrollTop-node.clientHeight; setUserScrolledUp(distance>120); }
 
-  async function startCouncil(overridePrompt?: string) {
+  async function startCouncil(overridePrompt?: string, historyOverride?: CouncilMessage[], preserveSession=false) {
     const requestPrompt=(overridePrompt??prompt).trim();
     if(!requestPrompt||busy) return;
     if(savingSession.current){setError("Your previous session is still saving. Try again in a moment.");return;}
     const runId=++runSequence.current;
-    const continuing=messages.some(m=>m.type==="session_finished");
-    const previousMessages=messages;
+    const currentMessages=historyOverride??messages;
+    const continuing=currentMessages.some(m=>m.type==="session_finished")||preserveSession||preserveSessionForNextSend;
+    const previousMessages=currentMessages;
     const previousRound=previousMessages.filter(m=>m.type==="message").reduce((n,m)=>Math.max(n,m.round||1),0);
     if(continuing&&previousRound>=5){setError("This session has reached the five-round cap. Start a new session to continue.");return;}
     const prior_context=continuing?previousMessages.flatMap(m=>m.type==="user_prompt"?[{role:"user",content:m.content||""}]:m.type==="message"||m.type==="round_summary"||m.type==="synthesis"?[{role:"assistant",content:`[${m.model_name||"Council member"}]: ${m.content||""}`}]:[]):[];
     const pinned_models=continuing?previousMessages.reduce<Record<string,string>>((pins,m)=>{if((m.type==="message"||m.type==="round_summary")&&m.model_id&&m.served_model)pins[m.model_id]=m.served_model;return pins;},{}):{};
     const controller=new AbortController(); abortRef.current=controller;let sawStopped=false;
-    setActivePrompt(requestPrompt);setPrompt("");setManualSearch(false);
+    setActivePrompt(requestPrompt);setPrompt("");setManualSearch(false);setPreserveSessionForNextSend(false);
     setBusy(true);setError("");setUserScrolledUp(false);
-    setMessages(current=>continuing?[...current,{type:"user_prompt",content:requestPrompt}]:[{type:"user_prompt",content:requestPrompt}]);
+    setMessages(continuing?[...currentMessages,{type:"user_prompt",content:requestPrompt}]:[{type:"user_prompt",content:requestPrompt}]);
     if(!continuing){setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;}
     try {
       const {data:authSession,error:authError}=await authClient.getSession();
       const jwt=authSession?.session?.token;
       if(authError||!jwt) throw new Error("Your session expired. Sign in again to continue.");
-      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,mode,rounds:continuing?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
+      const response=await fetch("/api/v1/council",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${jwt}`},body:JSON.stringify({prompt:requestPrompt,mode,rounds:continuing&&previousRound>0?1:rounds,round_offset:continuing?previousRound:0,prior_context,max_tokens_per_model:maxTokens,user_providers:byokProviders.filter(p=>providerActive[p.id]!==false).map(({id,vendor,api_key,account_id,model})=>({id,vendor,api_key,account_id:account_id||"",model})),active_provider_ids:activeProviders.map(p=>p.id),provider_roles:providerRoles,pinned_models,auto_summary:autoSummaryEnabled,manual_search:manualSearch}),signal:controller.signal});
       if(!response.ok){let detail=`Council API returned ${response.status}`;try{const body=await response.json();detail=body.detail||detail;}catch{}throw new Error(detail);}
       if(!response.body) throw new Error("The server did not open a response stream.");
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",sawFinished=false;
@@ -328,7 +330,7 @@ export default function Home() {
       }catch(error){setError(error instanceof Error?error.message:"Unable to delete this saved session.");return;}
     }
     setSessions(previous=>previous.filter(item=>item.id!==id));
-    if(currentSessionId===id){runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMessages([]);setActivePrompt("");setPrompt("");}
+    if(currentSessionId===id){runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setCurrentSessionId(null);setSessionVersion(null);setPreserveSessionForNextSend(false);lastSavedCount.current=0;setMessages([]);setActivePrompt("");setPrompt("");}
   }
   async function exportHistory(format:"json"|"markdown"){
     let detailed=sessions;
@@ -351,10 +353,10 @@ export default function Home() {
     const blob=new Blob([content],{type:format==="json"?"application/json":"text/markdown"});
     const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ai-council-history.${format==="json"?"json":"md"}`;a.click();URL.revokeObjectURL(url);
   }
-  function clearHistory(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}if(!window.confirm("Clear the local session cache and reset the current conversation? Cloud sessions in your account will remain available."))return;runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setSessions(previous=>previous.filter(item=>item.version));setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMessages([]);setPrompt("");setActivePrompt("");setError("");}
+  function clearHistory(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}if(!window.confirm("Clear the local session cache and reset the current conversation? Cloud sessions in your account will remain available."))return;runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setSessions(previous=>previous.filter(item=>item.version));setCurrentSessionId(null);setSessionVersion(null);setPreserveSessionForNextSend(false);lastSavedCount.current=0;setMessages([]);setPrompt("");setActivePrompt("");setError("");}
   function addByok(){if(!byokKey.trim()||activeProviders.length>=5||byokProviders.length>=4)return;const defaults:Record<string,{name:string,model:string}>={groq:{name:"GPT OSS 20B via Groq (BYOK)",model:"openai/gpt-oss-20b"},google:{name:"Gemini Flash via Google AI Studio (BYOK)",model:"gemini-3.1-flash-lite"},openrouter:{name:"OpenRouter Free (BYOK)",model:"openrouter/free"},cloudflare:{name:"Llama 3.1 8B via Cloudflare (BYOK)",model:"@cf/meta/llama-3.1-8b-instruct-fast"}};const meta=defaults[byokVendor];if(!meta)return;if(byokVendor==="cloudflare"&&!cloudflareAccount.trim())return;const id=`byok-${byokVendor}-${Date.now()}`;setByokProviders(prev=>[...prev,{id,vendor:byokVendor,name:meta.name,model:meta.model,api_key:byokKey.trim(),account_id:cloudflareAccount.trim()}]);setProviderActive(prev=>({...prev,[id]:true}));setByokKey("");setCloudflareAccount("");setShowByok(false);}
   function removeByok(id:string){setByokProviders(previous=>previous.filter(p=>p.id!==id));setProviderActive(previous=>{const next={...previous};delete next[id];return next;});setProviderRoles(previous=>{const next={...previous};delete next[id];return next;});}
-  function newSession(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setMessages([]);setPrompt("");setActivePrompt("");setError("");setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMobileTab("chat");}
+  function newSession(){if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setMessages([]);setPrompt("");setActivePrompt("");setError("");setCurrentSessionId(null);setSessionVersion(null);setPreserveSessionForNextSend(false);lastSavedCount.current=0;setMobileTab("chat");}
   async function openSession(session:SavedSession){
     if(savingSession.current){setError("Wait for the current conversation to finish saving.");return;}
     runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);
@@ -371,16 +373,38 @@ export default function Home() {
         selected={...session,prompt:restored.find(message=>message.type==="user_prompt")?.content||data.title,title:data.title,mode:data.mode,rounds:data.rounds,status:data.status,version:data.version,updatedAt:data.updated_at||session.updatedAt,messages:restored};
         setSessions(previous=>previous.map(item=>item.id===session.id?selected:item));
       }
-      setCurrentSessionId(selected.id);setSessionVersion(selected.version||null);lastSavedCount.current=selected.messages.length;
+      setCurrentSessionId(selected.id);setSessionVersion(selected.version||null);setPreserveSessionForNextSend(false);lastSavedCount.current=selected.messages.length;
       setActivePrompt(selected.prompt||selected.title);setPrompt("");setMode(selected.mode);setRounds(selected.rounds||1);setMessages(selected.messages);setError("");setMobileTab("chat");
     }catch(error){setError(error instanceof Error?error.message:"Unable to open this saved session.");}
   }
+
+  function editLastPrompt(index:number){
+    const target=messages[index];
+    if(busy||savingSession.current||target?.type!=="user_prompt")return;
+    const history=messages.slice(0,index);
+    lastSavedCount.current=history.length;
+    setMessages(history);
+    setPrompt(target.content||"");
+    setActivePrompt(history.find(message=>message.type==="user_prompt")?.content||target.content||"");
+    setPreserveSessionForNextSend(Boolean(currentSessionId));
+    setError("");
+  }
+  function regenerateLastPrompt(index:number){
+    const target=messages[index];
+    if(busy||savingSession.current||target?.type!=="user_prompt")return;
+    const history=messages.slice(0,index);
+    lastSavedCount.current=history.length;
+    setMessages(history);
+    setError("");
+    void startCouncil(target.content||"",history,true);
+  }
+  const lastUserPromptIndex=messages.reduce((last,message,index)=>message.type==="user_prompt"?index:last,-1);
 
   const feed=<div className="feed whatsapp-feed" ref={feedRef} onScroll={handleFeedScroll} aria-live="polite" aria-relevant="additions">
     {messages.length===0&&<div className="empty chat-empty"><div className="empty-mark"><Users size={27}/></div><h2>{busy?"Calling the council…":"AI Council group"}</h2><p>{busy?"Waiting for the first model response.":apiLoading?"Connecting to the council…":visibleProviders.length?activeProviders.length+" members are in this group. Start a conversation and let them weigh in.":"No members are configured yet. Add a provider in Group info."}</p>{!busy&&activeProviders.length>0&&<div className="starter-prompts">{STARTER_PROMPTS.map(item=><button key={item} onClick={()=>chooseStarter(item)}>{item}<ArrowUpRight size={13}/></button>)}</div>}</div>}
     {messages.map((m,i)=>{
       if(m.type==="web_sources") return <div className="web-sources" key={"sources-"+i}><div className="web-sources-heading"><span>WEB SEARCH</span><small>{m.sources?.length||0} sources</small></div>{(m.sources||[]).map((source,j)=>{const safeHref=safeExternalUrl(source.url);return <div className="web-source-item" key={j}>{safeHref?<a href={safeHref} target="_blank" rel="noopener noreferrer"><strong>{source.title}</strong><span>{source.snippet||source.url}</span></a>:<><strong>{source.title}</strong><span>{source.snippet||"Source link unavailable"}</span></>}</div>;})}</div>;
-      if(m.type==="user_prompt") return <div className="chat-row chat-row-user" key={"prompt-"+i}><article className="chat-bubble user-bubble"><span className="bubble-sender">You</span><div className="bubble-content">{m.content}</div></article></div>;
+      if(m.type==="user_prompt") return <div className="chat-row chat-row-user" key={"prompt-"+i}><article className="chat-bubble user-bubble"><span className="bubble-sender">You</span><div className="bubble-content">{m.content}</div>{!busy&&i===lastUserPromptIndex&&<div className="bubble-actions"><button type="button" onClick={()=>editLastPrompt(i)}>Edit</button><button type="button" onClick={()=>regenerateLastPrompt(i)}>Regenerate</button></div>}</article></div>;
       if(m.type==="message") return <div className="chat-message-wrap" key={"message-"+i}><div className="chat-row chat-row-model"><span className={"avatar chat-avatar "+providerTone({id:m.model_id||"",name:m.model_name||""})}>{(m.model_name||"M").slice(0,1).toUpperCase()}</span><article className="chat-bubble model-bubble"><span className="bubble-sender">{m.used_fallback?modelLabel(m.served_model,m.model_name):m.model_name}</span><div className="markdown bubble-content">{renderMarkdown(m.content||"")}</div>{m.used_fallback&&m.served_model&&<div className="served-model">Served by {modelLabel(m.served_model,m.model_name)}</div>}{m.used_fallback&&<span className="bubble-meta">Fallback response</span>}</article></div></div>;
       if(m.type==="round_summary") return null;
       if(m.type==="synthesis") return null;
