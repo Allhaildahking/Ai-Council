@@ -276,7 +276,7 @@ export default function Home() {
       if(buffer.trim())consumeFrame(buffer);
       if(runSequence.current===runId&&controller.signal.aborted&&!sawFinished&&!sawStopped){sawStopped=true;setMessages(current=>runSequence.current===runId?[...current,{type:"session_stopped"}]:current);}
       else if(runSequence.current===runId&&!sawFinished&&!controller.signal.aborted){setMessages(current=>runSequence.current===runId?[...current,{type:"session_error",error:"The response stream closed before the Council sent its completion event. Some responses may be missing; start a new session to retry."}]:current);}
-    } catch(e) { if(runSequence.current===runId){if(e instanceof Error&&e.name==="AbortError"){sawStopped=true;setMessages(current=>runSequence.current===runId?[...current,{type:"session_stopped"}]:current);} else setError(current=>runSequence.current===runId?(e instanceof Error?e.message:"Unable to reach the Council API."):current);} }
+    } catch(e) { if(runSequence.current===runId){if(e instanceof Error&&e.name==="AbortError"){sawStopped=true;setMessages(current=>runSequence.current===runId?[...current,{type:"session_stopped"}]:current);} else {const message=e instanceof Error?e.message:"Unable to reach the Council API.";setError(message);setMessages(current=>runSequence.current===runId?[...current,{type:"session_error",error:message}]:current);}} }
     finally {if(runSequence.current===runId){setBusy(false);abortRef.current=null;}}
   }
   function stopCouncil(){abortRef.current?.abort();}
@@ -296,7 +296,27 @@ export default function Home() {
     setSessions(previous=>previous.filter(item=>item.id!==id));
     if(currentSessionId===id){runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMessages([]);setActivePrompt("");setPrompt("");}
   }
-  function exportHistory(format:"json"|"markdown"){const content=format==="json"?JSON.stringify(sessions,null,2):sessions.map(session=>`# ${session.title}\n\nMode: ${session.mode}\nUpdated: ${session.updatedAt}\n\n${session.messages.filter(m=>["user_prompt","message","round_summary","provider_error","summary_error","session_error","session_stopped"].includes(m.type)).map(m=>m.type==="user_prompt"?`## You\n\n${m.content}`:m.type==="round_summary"?`## Moderator summary — Round ${m.round}\n\n${m.content}`:m.type==="provider_error"?`## ${m.model_name||"Provider"} unavailable\n\n${m.error}`:m.type==="summary_error"?`## Summary unavailable\n\n${m.error}`:m.type==="session_error"?`## Session error\n\n${m.error}`:m.type==="session_stopped"?"## Session stopped":`## ${m.model_name||"Council"}\n\n${m.content}`).join("\n\n---\n\n")}`).join("\n\n---\n\n");const blob=new Blob([content],{type:format==="json"?"application/json":"text/markdown"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ai-council-history.${format==="json"?"json":"md"}`;a.click();URL.revokeObjectURL(url);}
+  async function exportHistory(format:"json"|"markdown"){
+    let detailed=sessions;
+    try{
+      const {data:authSession}=await authClient.getSession();
+      const token=authSession?.session?.token;
+      if(token){
+        detailed=await Promise.all(sessions.map(async session=>{
+          if(!session.version||session.messages.length)return session;
+          try{
+            const response=await fetch(`/api/v1/sessions/${session.id}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
+            if(!response.ok)return session;
+            const data=await response.json();
+            return {...session,prompt:fromStoredTranscript(data.transcript||[],data.status).find(message=>message.type==="user_prompt")?.content||session.prompt,messages:fromStoredTranscript(data.transcript||[],data.status)};
+          }catch{return session;}
+        }));
+      }
+    }catch{}
+    const content=format==="json"?JSON.stringify(detailed,null,2):detailed.map(session=>`# ${session.title}\n\nMode: ${session.mode}\nUpdated: ${session.updatedAt}\n\n${session.messages.filter(m=>["user_prompt","message","round_summary","synthesis","provider_error","summary_error","session_error","session_stopped"].includes(m.type)).map(m=>m.type==="user_prompt"?`## You\n\n${m.content}`:m.type==="round_summary"?`## Moderator summary — Round ${m.round}\n\n${m.content}`:m.type==="synthesis"?`## Council synthesis\n\n${m.content}`:m.type==="provider_error"?`## ${m.model_name||"Provider"} unavailable\n\n${m.error}`:m.type==="summary_error"?`## Summary unavailable\n\n${m.error}`:m.type==="session_error"?`## Session error\n\n${m.error}`:m.type==="session_stopped"?"## Session stopped":`## ${m.model_name||"Council"}\n\n${m.content}`).join("\n\n---\n\n")}`).join("\n\n---\n\n");
+    const blob=new Blob([content],{type:format==="json"?"application/json":"text/markdown"});
+    const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`ai-council-history.${format==="json"?"json":"md"}`;a.click();URL.revokeObjectURL(url);
+  }
   function clearHistory(){if(!window.confirm("Clear the local session cache and reset the current conversation? Cloud sessions in your account will remain available."))return;runSequence.current+=1;abortRef.current?.abort();abortRef.current=null;setBusy(false);setSessions(previous=>previous.filter(item=>item.version));setCurrentSessionId(null);setSessionVersion(null);lastSavedCount.current=0;setMessages([]);setPrompt("");setActivePrompt("");setError("");}
   function addByok(){if(!byokKey.trim()||activeProviders.length>=5||byokProviders.length>=4)return;const defaults:Record<string,{name:string,model:string}>={groq:{name:"GPT OSS 20B via Groq (BYOK)",model:"openai/gpt-oss-20b"},google:{name:"Gemini Flash via Google AI Studio (BYOK)",model:"gemini-3.1-flash-lite"},openrouter:{name:"OpenRouter Free (BYOK)",model:"openrouter/free"},cloudflare:{name:"Llama 3.1 8B via Cloudflare (BYOK)",model:"@cf/meta/llama-3.1-8b-instruct-fast"}};const meta=defaults[byokVendor];if(!meta)return;if(byokVendor==="cloudflare"&&!cloudflareAccount.trim())return;const id=`byok-${byokVendor}-${Date.now()}`;setByokProviders(prev=>[...prev,{id,vendor:byokVendor,name:meta.name,model:meta.model,api_key:byokKey.trim(),account_id:cloudflareAccount.trim()}]);setProviderActive(prev=>({...prev,[id]:true}));setByokKey("");setCloudflareAccount("");setShowByok(false);}
   function removeByok(id:string){setByokProviders(previous=>previous.filter(p=>p.id!==id));setProviderActive(previous=>{const next={...previous};delete next[id];return next;});setProviderRoles(previous=>{const next={...previous};delete next[id];return next;});}
