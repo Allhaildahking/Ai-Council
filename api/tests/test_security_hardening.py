@@ -34,6 +34,16 @@ def test_approval_capability_is_stored_as_one_way_sha256_hash():
     assert _token_hash(token + "-different") != hashed
 
 
+def test_council_rejects_requests_without_a_verified_user(monkeypatch):
+    monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "test-gateway")
+    response = TestClient(main.app).post(
+        "/api/v1/council",
+        headers={"x-council-gateway-key": "test-gateway"},
+        json={"prompt": "This request must not reach a model."},
+    )
+    assert response.status_code == 401
+
+
 def test_client_cannot_forge_assistant_history(monkeypatch):
     monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "test-gateway")
     monkeypatch.setattr(main, "configured_providers", lambda: [
