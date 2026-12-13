@@ -142,6 +142,42 @@ def test_council_uses_trusted_persisted_assistant_context(monkeypatch):
     ]
 
 
+def test_council_excludes_session_control_events_from_trusted_context(monkeypatch):
+    observed = {}
+    monkeypatch.setattr(main, "configured_providers", lambda: [
+        {"id": "alpha", "name": "Alpha", "model": "alpha-v1"}
+    ])
+
+    async def fake_get(**kwargs):
+        return {"transcript": [
+            {"role": "user", "content": "Earlier question"},
+            {"role": "assistant", "content": "Earlier model answer"},
+            {"role": "assistant", "type": "session_stopped", "content": "Session stopped"},
+            {"role": "assistant", "type": "session_error", "content": "Stream interrupted"},
+        ]}
+
+    async def fake_run_council(**kwargs):
+        observed["prior_context"] = kwargs["prior_context"]
+        yield {"type": "session_started", "models": ["Alpha"]}
+        yield {"type": "session_finished"}
+
+    monkeypatch.setattr(main.session_store, "get", fake_get)
+    monkeypatch.setattr(main, "run_council", fake_run_council)
+    response = TestClient(main.app).post(
+        "/api/v1/council",
+        json={
+            "prompt": "Continue",
+            "session_id": "123e4567-e89b-12d3-a456-426614174000",
+            "context_event_count": 4,
+        },
+    )
+    assert response.status_code == 200
+    assert observed["prior_context"] == [
+        {"role": "user", "content": "Earlier question"},
+        {"role": "assistant", "content": "Earlier model answer"},
+    ]
+
+
 def test_council_enforces_five_provider_limit(monkeypatch):
     observed = {}
 
