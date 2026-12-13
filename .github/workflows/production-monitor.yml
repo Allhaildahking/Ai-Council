@@ -1,0 +1,77 @@
+name: Production availability monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-availability-monitor
+  cancel-in-progress: false
+
+jobs:
+  availability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe production API and web app
+        id: probe
+        continue-on-error: true
+        shell: bash
+        run: |
+          api_status="$(curl -sS -o /tmp/api-health.txt -w '%{http_code}' --max-time 25 https://ai-council-api-rqsy.onrender.com/health || true)"
+          web_status="$(curl -sS -o /tmp/web-auth.txt -w '%{http_code}' --max-time 25 https://ai-council-web-a46k.onrender.com/auth || true)"
+          echo "API /health: ${api_status:-000}"
+          echo "Web /auth: ${web_status:-000}"
+          if [ "$api_status" != "200" ] || [ "$web_status" != "200" ]; then
+            echo "Production availability check failed."
+            exit 1
+          fi
+      - name: Open or resolve production alert
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const failed = "${{ steps.probe.outcome }}" === "failure";
+            const title = "[Production Monitor] Availability check failed";
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100
+            });
+            const alert = issues.find(item => !item.pull_request && item.title === title);
+            if (failed && !alert) {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body: [
+                  "@Allhaildahking Production availability probes failed.",
+                  "",
+                  "- API: https://ai-council-api-rqsy.onrender.com/health",
+                  "- Web: https://ai-council-web-a46k.onrender.com/auth",
+                  "- Run: " + context.serverUrl + "/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId,
+                  "",
+                  "Check Render deploy status and application logs. This alert is deduplicated until the services recover."
+                ].join("\n")
+              });
+            } else if (!failed && alert) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: alert.number,
+                state: "closed",
+                state_reason: "completed"
+              });
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: alert.number,
+                body: "Production probes are healthy again. Automatically resolved by the availability monitor."
+              });
+            }
