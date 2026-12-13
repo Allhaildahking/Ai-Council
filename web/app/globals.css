@@ -607,3 +607,8 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px sol
 .account-delete{margin-top:28px;padding-top:22px;border-top:1px solid #293447}.account-delete label{display:grid;gap:7px;max-width:260px;color:#cbd5e1;font-size:12px}.account-delete input{height:40px;border:1px solid #475569;border-radius:8px;background:#0b111d;color:#fff;padding:0 10px}.account-delete button{margin-top:12px;height:40px;padding:0 14px;border:0;border-radius:8px;background:#7f1d1d;color:#fee2e2;font-weight:750}
 
 .rename-session{border:0;background:transparent;color:#91a5c4;padding:0 6px;font-size:10px;cursor:pointer}.rename-session:hover{color:#dbeafe}
+
+.bubble-actions{display:flex;justify-content:flex-end;gap:12px;margin-top:8px;padding-top:6px;border-top:1px solid rgba(148,163,184,.16)}
+.bubble-actions button{border:0;background:transparent;color:#9eb4d5;font-size:10px;font-weight:650;padding:2px 0;cursor:pointer}
+.bubble-actions button:hover{color:#fff}
+.bubble-actions button:focus-visible{outline:2px solid #60a5fa;outline-offset:3px;border-radius:3px}
