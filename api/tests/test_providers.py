@@ -96,6 +96,76 @@ def test_complete_retries_only_the_rate_limited_provider(monkeypatch):
     assert result == "Recovered answer."
     assert len(calls) == 2
 
+def test_complete_records_token_usage_and_served_model(monkeypatch):
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def post(self, url, headers, json):
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": "Tracked answer."}, "finish_reason": "stop"}],
+                "usage": {
+                    "prompt_tokens": 120,
+                    "completion_tokens": 60,
+                    "total_tokens": 180,
+                    "completion_tokens_details": {"reasoning_tokens": 12},
+                },
+            })
+
+    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda timeout: FakeClient())
+    provider = {
+        "id": "seat-a", "name": "Seat A", "base_url": "https://provider.example/v1",
+        "api_key": "test-key", "model": "primary",
+    }
+    result = asyncio.run(providers.complete(provider, [{"role": "user", "content": "Test"}], 420))
+
+    assert result == "Tracked answer."
+    assert provider["served_model"] == "primary"
+    assert provider["used_fallback"] is False
+    assert provider["usage"] == {
+        "prompt_tokens": 120,
+        "completion_tokens": 60,
+        "total_tokens": 180,
+        "reasoning_tokens": 12,
+    }
+
+
+def test_complete_falls_back_when_provider_returns_no_choices(monkeypatch):
+    requested_models = []
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def post(self, url, headers, json):
+            requested_models.append(json["model"])
+            if json["model"] == "primary":
+                return httpx.Response(200, json={"choices": []})
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": "Fallback after empty response."}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 10},
+            })
+
+    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda timeout: FakeClient())
+    provider = {
+        "id": "seat-a", "name": "Seat A", "base_url": "https://provider.example/v1",
+        "api_key": "test-key", "model": "primary", "fallback_models": ["backup"],
+    }
+    result = asyncio.run(providers.complete(provider, [{"role": "user", "content": "Test"}], 420))
+
+    assert result == "Fallback after empty response."
+    assert requested_models == ["primary", "backup"]
+    assert provider["served_model"] == "backup"
+    assert provider["used_fallback"] is True
+    assert provider["usage"]["total_tokens"] == 30
+
+
 def test_provider_base_url_expands_environment_placeholders(monkeypatch):
     monkeypatch.setenv("COUNCIL_PROVIDERS", '[{"id":"cloudflare","name":"Llama via Cloudflare","base_url":"https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1","api_key_env":"CLOUDFLARE_API_TOKEN","model":"@cf/meta/llama-3.1-8b-instruct"}]')
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account-123")
