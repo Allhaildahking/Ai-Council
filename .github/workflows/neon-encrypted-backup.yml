@@ -15,7 +15,21 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: restore-test-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Require backup and restore-verification configuration
         env:
@@ -43,17 +57,28 @@ jobs:
           pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" | age -r "$AGE_RECIPIENT" -o "$file"
           test -s "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
-      - name: Decrypt and validate archive structure
+      - name: Decrypt, inspect, and restore-test the backup
         env:
           AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
           BACKUP_FILE: ${{ steps.backup.outputs.file }}
+          PGPASSWORD: restore-test-password
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
         run: |
           set -euo pipefail
-          printf '%s\n' "$AGE_IDENTITY" > "$RUNNER_TEMP/backup-age-identity"
-          chmod 600 "$RUNNER_TEMP/backup-age-identity"
-          age --decrypt --identity "$RUNNER_TEMP/backup-age-identity" "$BACKUP_FILE" | pg_restore --list > "$RUNNER_TEMP/restore-list.txt"
+          identity="$RUNNER_TEMP/backup-age-identity"
+          archive="$RUNNER_TEMP/ai-council-restore-test.dump"
+          printf '%s\\n' "$AGE_IDENTITY" > "$identity"
+          chmod 600 "$identity"
+          age --decrypt --identity "$identity" "$BACKUP_FILE" > "$archive"
+          test -s "$archive"
+          pg_restore --list "$archive" > "$RUNNER_TEMP/restore-list.txt"
           grep -q "TABLE DATA" "$RUNNER_TEMP/restore-list.txt"
-          echo "Encrypted backup decrypted and archive structure validated."
+          createdb ai_council_restore_test
+          pg_restore --exit-on-error --no-owner --no-acl --dbname=ai_council_restore_test "$archive"
+          psql --dbname=ai_council_restore_test --tuples-only --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" | grep -Eq '[1-9]'
+          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 16 test database."
       - name: Upload verified encrypted backup
         uses: actions/upload-artifact@v4
         with:
