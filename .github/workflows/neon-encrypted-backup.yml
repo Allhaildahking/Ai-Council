@@ -86,7 +86,7 @@ jobs:
           archive="$RUNNER_TEMP/ai-council-restore-test.dump"
           toc_list="$RUNNER_TEMP/restore-list.txt"
           restore_list="$RUNNER_TEMP/restore-list-neon-compatible.txt"
-          printf '%s\\n' "$AGE_IDENTITY" > "$identity"
+          printf '%s\n' "$AGE_IDENTITY" > "$identity"
           chmod 600 "$identity"
           age --decrypt --identity "$identity" "$BACKUP_FILE" > "$archive"
           test -s "$archive"
