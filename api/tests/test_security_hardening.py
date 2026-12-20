@@ -25,6 +25,16 @@ def test_gateway_rejects_missing_and_wrong_secret(monkeypatch):
     ).status_code == 401
 
 
+def test_gateway_rejects_non_ascii_secret_with_401_not_500(monkeypatch):
+    monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "expected-secret")
+    client = TestClient(main.app, raise_server_exceptions=False)
+    response = client.get(
+        "/api/v1/capabilities",
+        headers={"x-council-gateway-key": "caf\u00e9".encode("latin-1")},
+    )
+    assert response.status_code == 401
+
+
 def test_approval_capability_is_stored_as_one_way_sha256_hash():
     token = "random-approval-capability"
     hashed = _token_hash(token)
