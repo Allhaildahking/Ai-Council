@@ -767,3 +767,51 @@ def test_search_intent_detection():
     assert main.should_search_web("Search the web for the new Gemini release")
     assert not main.should_search_web("Write a short fantasy story about a dragon")
     assert not main.should_search_web("Hello everyone")
+
+
+def test_readiness_endpoint_reports_all_dependencies(monkeypatch):
+    async def ready():
+        return True
+
+    monkeypatch.setattr(main, "_database_tcp_ready", ready)
+    monkeypatch.setattr(main, "_redis_ready", ready)
+    monkeypatch.setattr(
+        main,
+        "configured_providers",
+        lambda: [{"id": "groq", "name": "Groq", "model": "test-model"}],
+    )
+
+    response = TestClient(main.app).get("/health/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "service": "ai-council-api",
+        "checks": {
+            "database_tcp": True,
+            "redis": True,
+            "providers_configured": True,
+        },
+    }
+
+
+def test_readiness_endpoint_fails_closed_when_dependency_is_down(monkeypatch):
+    async def ready():
+        return True
+
+    async def unavailable():
+        return False
+
+    monkeypatch.setattr(main, "_database_tcp_ready", unavailable)
+    monkeypatch.setattr(main, "_redis_ready", ready)
+    monkeypatch.setattr(
+        main,
+        "configured_providers",
+        lambda: [{"id": "groq", "name": "Groq", "model": "test-model"}],
+    )
+
+    response = TestClient(main.app).get("/health/ready")
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["status"] == "not_ready"
+    assert response.json()["detail"]["checks"]["database_tcp"] is False

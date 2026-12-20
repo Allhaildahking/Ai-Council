@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: restore-test-password
@@ -41,10 +41,22 @@ jobs:
           test -n "$DATABASE_URL" || { echo "::error::Configure the NEON_DATABASE_URL Actions secret."; exit 1; }
           test -n "$AGE_RECIPIENT" || { echo "::error::Configure the BACKUP_AGE_RECIPIENT Actions variable."; exit 1; }
           test -n "$AGE_IDENTITY" || { echo "::error::Configure BACKUP_AGE_IDENTITY as an Actions secret for restore verification."; exit 1; }
-      - name: Install PostgreSQL client and age
+      - name: Install PostgreSQL client and pinned age 1.4.0
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y postgresql-client age
+          sudo apt-get install -y ca-certificates curl postgresql-client
+          archive="$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz"
+          curl --fail --location --silent --show-error \
+            "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz" \
+            --output "$archive"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/age"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/age"
+          age_bin="$(find "$RUNNER_TEMP/age" -type f -name age -print -quit)"
+          test -n "$age_bin"
+          echo "$(dirname "$age_bin")" >> "$GITHUB_PATH"
+          "$(dirname "$age_bin")/age" --version | grep -F "1.4.0"
       - name: Create encrypted backup
         id: backup
         env:
@@ -54,8 +66,11 @@ jobs:
           set -euo pipefail
           mkdir -p backup
           file="backup/ai-council-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
-          pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" | age -r "$AGE_RECIPIENT" -o "$file"
+          docker run --rm --network host -e DATABASE_URL="$DATABASE_URL" postgres:17 sh -lc 'pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL"' | age -r "$AGE_RECIPIENT" -o "$file"
           test -s "$file"
+          sha256sum "$file" > "$file.sha256"
+          test -s "$file"
+          sha256sum --check "$file.sha256"
           echo "file=$file" >> "$GITHUB_OUTPUT"
       - name: Decrypt, inspect, and restore-test the backup
         env:
@@ -73,16 +88,18 @@ jobs:
           chmod 600 "$identity"
           age --decrypt --identity "$identity" "$BACKUP_FILE" > "$archive"
           test -s "$archive"
-          pg_restore --list "$archive" > "$RUNNER_TEMP/restore-list.txt"
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 pg_restore --list "/backup/$(basename "$archive")" > "$RUNNER_TEMP/restore-list.txt"
           grep -q "TABLE DATA" "$RUNNER_TEMP/restore-list.txt"
-          createdb ai_council_restore_test
-          pg_restore --exit-on-error --no-owner --no-acl --dbname=ai_council_restore_test "$archive"
-          psql --dbname=ai_council_restore_test --tuples-only --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" | grep -Eq '[1-9]'
-          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 16 test database."
+          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 createdb --host=127.0.0.1 --username="$PGUSER" ai_council_restore_test
+          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" -v "$RUNNER_TEMP:/backup" postgres:17 pg_restore --exit-on-error --no-owner --no-acl --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test "/backup/$(basename "$archive")"
+          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test --tuples-only --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" | grep -Eq '[1-9]'
+          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 17 test database."
       - name: Upload verified encrypted backup
         uses: actions/upload-artifact@v4
         with:
           name: ai-council-verified-neon-backup-${{ github.run_id }}
-          path: ${{ steps.backup.outputs.file }}
+          path: |
+            ${{ steps.backup.outputs.file }}
+            ${{ steps.backup.outputs.file }}.sha256
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30

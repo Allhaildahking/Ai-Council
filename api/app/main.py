@@ -717,6 +717,75 @@ async def github_connection_status(request: Request, user: dict = Depends(requir
         raise HTTPException(status_code=503, detail="Unable to load GitHub connection status.") from exc
 
 
+
+async def _database_tcp_ready() -> bool:
+    """Check Neon Postgres network reachability without exposing connection details."""
+    from urllib.parse import urlsplit
+
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    try:
+        parsed = urlsplit(database_url)
+        if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
+            return False
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(parsed.hostname, parsed.port or 5432),
+            timeout=4.0,
+        )
+        writer.close()
+        await writer.wait_closed()
+        return True
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return False
+
+
+async def _redis_ready() -> bool:
+    """Verify the configured Upstash REST endpoint responds to PING."""
+    redis_url = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
+    redis_token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    if not redis_url or not redis_token or not redis_url.startswith("https://"):
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as client:
+            response = await client.post(
+                redis_url,
+                json=["PING"],
+                headers={"Authorization": f"Bearer {redis_token}"},
+            )
+        response.raise_for_status()
+        payload = response.json()
+        return isinstance(payload, dict) and payload.get("result") == "PONG"
+    except (httpx.HTTPError, ValueError, TypeError):
+        return False
+
+
+@app.get("/health/ready")
+async def readiness():
+    """Public, low-information readiness probe for production monitoring."""
+    database_ok, redis_ok = await asyncio.gather(
+        _database_tcp_ready(),
+        _redis_ready(),
+    )
+    try:
+        providers_ok = bool(configured_providers()[:5])
+    except Exception:
+        providers_ok = False
+
+    checks = {
+        "database_tcp": database_ok,
+        "redis": redis_ok,
+        "providers_configured": providers_ok,
+    }
+    ready = all(checks.values())
+    payload = {
+        "status": "ready" if ready else "not_ready",
+        "service": "ai-council-api",
+        "checks": checks,
+    }
+    if not ready:
+        raise HTTPException(status_code=503, detail=payload)
+    return payload
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "ai-council-api"}
