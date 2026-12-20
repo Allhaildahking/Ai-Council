@@ -253,7 +253,9 @@ def require_gateway(request: Request):
     supplied = request.headers.get("x-council-gateway-key", "")
     if not expected:
         raise HTTPException(status_code=503, detail="Council gateway authentication is not configured.")
-    if not secrets.compare_digest(supplied, expected):
+    # Compare bytes: secrets.compare_digest raises TypeError on str values with
+    # non-ASCII characters, which would turn a bad header into an HTTP 500.
+    if not secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Invalid gateway credentials.")
 
 BYOK_DEFAULT_MODELS = {
