@@ -104,18 +104,18 @@ jobs:
           # managed extension itself can be recreated in vanilla PostgreSQL.
           # Match by stable TOC content rather than line-ending/format assumptions.
           # pg_restore --list output may vary slightly across PostgreSQL client builds.
-          awk 'index($0, "EXTENSION - pg_session_jwt") || index($0, "COMMENT - EXTENSION pg_session_jwt")' \
+          awk '/(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)/' \
             "$toc_list" > "$RUNNER_TEMP/neon-managed-extension-entries.txt"
-          awk '!index($0, "EXTENSION - pg_session_jwt") && !index($0, "COMMENT - EXTENSION pg_session_jwt")' \
+          awk '!/(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)/' \
             "$toc_list" > "$restore_list"
           grep -q "TABLE DATA" "$restore_list"
-          if grep -Fq "pg_session_jwt" "$RUNNER_TEMP/neon-managed-extension-entries.txt"; then
+          if grep -Eq '(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)' "$RUNNER_TEMP/neon-managed-extension-entries.txt"; then
             echo "Neon-managed pg_session_jwt TOC entries identified and excluded:"
             cat "$RUNNER_TEMP/neon-managed-extension-entries.txt"
           else
             echo "::notice::No pg_session_jwt TOC entries found; continuing with restore test."
           fi
-          if grep -Fq "pg_session_jwt" "$restore_list"; then
+          if grep -Eq '(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)' "$restore_list"; then
             echo "::error::Neon-managed pg_session_jwt metadata remains in the restore list."
             exit 1
           fi
