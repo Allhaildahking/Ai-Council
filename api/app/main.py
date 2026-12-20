@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -139,7 +140,33 @@ return {1, 0}
 """
 
 
+def _gateway_forwarded_client_ip(request: Request) -> str | None:
+    """Return the visitor IP the web server forwarded, only if it is trustworthy.
+
+    Every browser request reaches this API through the Next.js web server, so
+    request.client is always the web server, not the visitor. That made the
+    per-IP rate-limit bucket one bucket shared by all users. The web server
+    passes the visitor's address in X-Council-Client-IP. The header is honoured
+    only when the request also carries the correct gateway secret, so a direct
+    caller cannot choose its own bucket. An absent or malformed value is ignored.
+    """
+    expected = os.getenv("COUNCIL_GATEWAY_SECRET", "").strip()
+    forwarded = request.headers.get("x-council-client-ip", "").strip()
+    if not expected or not forwarded:
+        return None
+    supplied = request.headers.get("x-council-gateway-key", "")
+    if not secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+        return None
+    try:
+        return str(ipaddress.ip_address(forwarded))
+    except ValueError:
+        return None
+
+
 def _client_key(request: Request) -> str:
+    forwarded = _gateway_forwarded_client_ip(request)
+    if forwarded:
+        return forwarded
     # request.client is populated by the ASGI server's proxy-header middleware
     # when the proxy is trusted; do not blindly trust user-supplied X-Forwarded-For.
     return request.client.host if request.client else "unknown"

@@ -389,3 +389,62 @@ def test_public_api_documentation_and_schema_are_disabled():
     for path in ("/docs", "/redoc", "/openapi.json"):
         response = client.get(path)
         assert response.status_code == 404
+
+
+def _request_with_headers(client_ip, headers):
+    return Request({
+        "type": "http",
+        "method": "POST",
+        "path": "/api/v1/council",
+        "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+        "client": (client_ip, 12345),
+        "server": ("testserver", 80),
+        "scheme": "http",
+        "query_string": b"",
+    })
+
+
+def test_visitors_behind_the_web_server_get_separate_ip_buckets(monkeypatch):
+    monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
+    monkeypatch.delenv("UPSTASH_REDIS_REST_TOKEN", raising=False)
+    monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "gateway-secret")
+    with main._COUNCIL_LIMIT_LOCK:
+        main._COUNCIL_REQUESTS.clear()
+
+    def via_web_server(visitor_ip):
+        return _request_with_headers("10.0.0.5", {
+            "x-council-gateway-key": "gateway-secret",
+            "x-council-client-ip": visitor_ip,
+        })
+
+    async def exercise():
+        # Two different visitors share the web server's address but must not
+        # share a rate-limit bucket.
+        await main.enforce_shared_rate_limit(via_web_server("203.0.113.1"), scope="shared-proxy", per_minute=1, per_hour=5)
+        await main.enforce_shared_rate_limit(via_web_server("203.0.113.2"), scope="shared-proxy", per_minute=1, per_hour=5)
+        # The same visitor is still limited.
+        with pytest.raises(HTTPException) as exc:
+            await main.enforce_shared_rate_limit(via_web_server("203.0.113.1"), scope="shared-proxy", per_minute=1, per_hour=5)
+        assert exc.value.status_code == 429
+
+    asyncio.run(exercise())
+
+
+def test_forwarded_client_ip_is_ignored_without_the_gateway_secret(monkeypatch):
+    monkeypatch.setenv("COUNCIL_GATEWAY_SECRET", "gateway-secret")
+    spoofed = _request_with_headers("198.51.100.77", {"x-council-client-ip": "203.0.113.9"})
+    wrong_key = _request_with_headers("198.51.100.77", {
+        "x-council-gateway-key": "not-the-secret",
+        "x-council-client-ip": "203.0.113.9",
+    })
+    junk_value = _request_with_headers("198.51.100.77", {
+        "x-council-gateway-key": "gateway-secret",
+        "x-council-client-ip": "not an ip; drop table",
+    })
+    assert main._client_key(spoofed) == "198.51.100.77"
+    assert main._client_key(wrong_key) == "198.51.100.77"
+    assert main._client_key(junk_value) == "198.51.100.77"
+    # Non-ASCII key must fall back quietly rather than crash.
+    non_ascii = _request_with_headers("198.51.100.77", {"x-council-client-ip": "203.0.113.9"})
+    non_ascii.scope["headers"].append((b"x-council-gateway-key", "caf\u00e9".encode("latin-1")))
+    assert main._client_key(non_ascii) == "198.51.100.77"

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { clientIpHeader } from "../../../../lib/client-ip";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
         "authorization": authorization,
         "accept": request.headers.get("accept") || "text/event-stream",
         ...(process.env.COUNCIL_GATEWAY_SECRET ? { "x-council-gateway-key": process.env.COUNCIL_GATEWAY_SECRET } : {}),
+        ...clientIpHeader(request),
       },
       body: bodyText,
       cache: "no-store",

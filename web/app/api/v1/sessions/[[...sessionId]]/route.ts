@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { clientIpHeader } from "../../../../../lib/client-ip";
 
 type RouteContext = { params: Promise<{ sessionId?: string[] }> };
 
@@ -60,6 +61,7 @@ async function forward(request: NextRequest, context: RouteContext) {
   if (process.env.COUNCIL_GATEWAY_SECRET) {
     headers.set("x-council-gateway-key", process.env.COUNCIL_GATEWAY_SECRET);
   }
+  for (const [name, value] of Object.entries(clientIpHeader(request))) headers.set(name, value);
 
   try {
     const upstream = await fetch(upstreamUrl, {

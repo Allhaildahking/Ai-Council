@@ -1,8 +1,9 @@
 import { auth } from "../../../../../lib/auth/server";
+import { clientIpHeader } from "../../../../../lib/client-ip";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   const { data: session, error } = await auth.getSession();
   const token = session?.session?.token;
   if (error || !token) {
@@ -15,6 +16,7 @@ export async function GET() {
       headers: {
         Authorization: `Bearer ${token}`,
         ...(process.env.COUNCIL_GATEWAY_SECRET ? { "x-council-gateway-key": process.env.COUNCIL_GATEWAY_SECRET } : {}),
+        ...clientIpHeader(request),
         Accept: "application/json",
       },
       cache: "no-store",
