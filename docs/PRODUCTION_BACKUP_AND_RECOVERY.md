@@ -14,16 +14,17 @@ A new manual snapshot attempt was rejected because the project's snapshot limit 
 
 ## Automated backup workflow
 
-The repository now includes `.github/workflows/neon-encrypted-backup.yml`. It runs daily and can also be started manually. It uses `pg_dump`, encrypts the SQL dump with age, and uploads only the encrypted artifact with a 14-day retention period.
+The repository includes `.github/workflows/neon-encrypted-backup.yml`. It runs daily and can also be started manually. It uses PostgreSQL 17 `pg_dump`, encrypts the custom-format dump with age, verifies a SHA-256 checksum, decrypts it in the runner, and restores it into a disposable PostgreSQL 17 database before uploading only the encrypted artifact and checksum. Artifact retention is 30 days.
 
-The workflow is intentionally fail-closed and does not upload plaintext database exports. It remains inactive until these repository settings are configured:
+The workflow is fail-closed and does not upload plaintext database exports. It requires all three repository settings:
 
-1. Actions secret `NEON_DATABASE_URL`: the Neon production connection string, with SSL enabled.
-2. Actions variable `BACKUP_AGE_RECIPIENT`: an age public recipient generated from a private key kept offline.
+1. Actions secret `NEON_DATABASE_URL`: a production Neon connection string using a role with read access to every required application and authentication schema.
+2. Actions variable `BACKUP_AGE_RECIPIENT`: the public age recipient (`age1...`).
+3. Actions secret `BACKUP_AGE_IDENTITY`: the matching private age identity, used only in the isolated runner to verify decryption and restore. Keep an offline copy; never commit it or paste it into an issue or pull request.
 
-Generate the key pair on a trusted machine with `age-keygen`. Store the private key offline and add only its public recipient (the `age1...` value) as the repository variable. Never commit or paste the private key into GitHub. Add the connection string as an Actions secret, not a variable.
+The restore test excludes only Neon-managed `pg_session_jwt` extension metadata that is unavailable in stock PostgreSQL. It creates a test-only, inert `auth.user_id()` stub so Neon RLS policies can be restored; that stub always returns NULL and does not authenticate users. The test then verifies the five expected public application tables exist and all have RLS enabled. This is a logical restore test of the database dump, not a test of recreating Neon-managed services on another provider.
 
-Once both settings exist, run the workflow manually once and verify that the encrypted artifact is created. Thereafter the scheduled workflow runs daily. The artifact is encrypted, but its storage and retention still depend on GitHub Actions artifact availability. For longer retention, copy encrypted artifacts to a separate private object store.
+After all three settings are configured, run the workflow manually and verify that decryption, restore verification, and artifact upload all succeed. The scheduled workflow then runs daily. For longer retention, copy encrypted artifacts to a separate private object store.
 
 ## Recovery procedure
 
