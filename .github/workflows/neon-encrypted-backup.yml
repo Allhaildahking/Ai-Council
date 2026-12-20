@@ -41,10 +41,22 @@ jobs:
           test -n "$DATABASE_URL" || { echo "::error::Configure the NEON_DATABASE_URL Actions secret."; exit 1; }
           test -n "$AGE_RECIPIENT" || { echo "::error::Configure the BACKUP_AGE_RECIPIENT Actions variable."; exit 1; }
           test -n "$AGE_IDENTITY" || { echo "::error::Configure BACKUP_AGE_IDENTITY as an Actions secret for restore verification."; exit 1; }
-      - name: Install PostgreSQL client and age
+      - name: Install PostgreSQL client and pinned age 1.4.0
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y age
+          sudo apt-get install -y ca-certificates curl postgresql-client
+          archive="$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz"
+          curl --fail --location --silent --show-error \
+            "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz" \
+            --output "$archive"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/age"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/age"
+          age_bin="$(find "$RUNNER_TEMP/age" -type f -name age -print -quit)"
+          test -n "$age_bin"
+          echo "$(dirname "$age_bin")" >> "$GITHUB_PATH"
+          "$(dirname "$age_bin")/age" --version | grep -F "1.4.0"
       - name: Create encrypted backup
         id: backup
         env:
