@@ -102,17 +102,23 @@ jobs:
           # application schemas, tables, data, indexes, constraints and other
           # objects normally. This validates the dump without pretending the
           # managed extension itself can be recreated in vanilla PostgreSQL.
-          grep -E ' (EXTENSION - pg_session_jwt|COMMENT - EXTENSION pg_session_jwt)$' \
+          # Match by stable TOC content rather than line-ending/format assumptions.
+          # pg_restore --list output may vary slightly across PostgreSQL client builds.
+          awk '/(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)/' \
             "$toc_list" > "$RUNNER_TEMP/neon-managed-extension-entries.txt"
-          grep -Ev ' (EXTENSION - pg_session_jwt|COMMENT - EXTENSION pg_session_jwt)$' \
+          awk '!/(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)/' \
             "$toc_list" > "$restore_list"
           grep -q "TABLE DATA" "$restore_list"
-          if grep -Eq ' (EXTENSION - pg_session_jwt|COMMENT - EXTENSION pg_session_jwt)$' "$restore_list"; then
-            echo "::error::Neon-managed pg_session_jwt entries were not excluded from the restore list."
+          if grep -Eq '(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)' "$RUNNER_TEMP/neon-managed-extension-entries.txt"; then
+            echo "Neon-managed pg_session_jwt TOC entries identified and excluded:"
+            cat "$RUNNER_TEMP/neon-managed-extension-entries.txt"
+          else
+            echo "::notice::No pg_session_jwt TOC entries found; continuing with restore test."
+          fi
+          if grep -Eq '(EXTENSION -|COMMENT - EXTENSION) pg_session_jwt([[:space:]]|$)' "$restore_list"; then
+            echo "::error::Neon-managed pg_session_jwt metadata remains in the restore list."
             exit 1
           fi
-          echo "Excluded Neon-managed pg_session_jwt extension metadata from vanilla PostgreSQL restore test:"
-          cat "$RUNNER_TEMP/neon-managed-extension-entries.txt"
 
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
             createdb --host=127.0.0.1 --username="$PGUSER" ai_council_restore_test
