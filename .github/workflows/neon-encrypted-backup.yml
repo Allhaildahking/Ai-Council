@@ -58,6 +58,7 @@ jobs:
           test -s "$file"
           sha256sum "$file" > "$file.sha256"
           test -s "$file"
+          sha256sum --check "$file.sha256"
           echo "file=$file" >> "$GITHUB_OUTPUT"
       - name: Decrypt, inspect, and restore-test the backup
         env:
@@ -80,7 +81,7 @@ jobs:
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 createdb --host=127.0.0.1 --username="$PGUSER" ai_council_restore_test
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" -v "$RUNNER_TEMP:/backup" postgres:17 pg_restore --exit-on-error --no-owner --no-acl --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test "/backup/$(basename "$archive")"
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test --tuples-only --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" | grep -Eq '[1-9]'
-          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 16 test database."
+          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 17 test database."
       - name: Upload verified encrypted backup
         uses: actions/upload-artifact@v4
         with:
