@@ -84,16 +84,47 @@ jobs:
           set -euo pipefail
           identity="$RUNNER_TEMP/backup-age-identity"
           archive="$RUNNER_TEMP/ai-council-restore-test.dump"
+          toc_list="$RUNNER_TEMP/restore-list.txt"
+          restore_list="$RUNNER_TEMP/restore-list-neon-compatible.txt"
           printf '%s\n' "$AGE_IDENTITY" > "$identity"
           chmod 600 "$identity"
           age --decrypt --identity "$identity" "$BACKUP_FILE" > "$archive"
           test -s "$archive"
-          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 pg_restore --list "/backup/$(basename "$archive")" > "$RUNNER_TEMP/restore-list.txt"
-          grep -q "TABLE DATA" "$RUNNER_TEMP/restore-list.txt"
-          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 createdb --host=127.0.0.1 --username="$PGUSER" ai_council_restore_test
-          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" -v "$RUNNER_TEMP:/backup" postgres:17 pg_restore --exit-on-error --no-owner --no-acl --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test "/backup/$(basename "$archive")"
-          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test --tuples-only --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" | grep -Eq '[1-9]'
-          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 17 test database."
+
+          # Inspect the archive before restoring it.
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup" postgres:17 \
+            pg_restore --list "/backup/$(basename "$archive")" > "$toc_list"
+          grep -q "TABLE DATA" "$toc_list"
+
+          # Neon supplies pg_session_jwt as a managed extension. It is not
+          # available in the stock PostgreSQL test image. Exclude only its
+          # extension-install and extension-comment TOC entries; restore all
+          # application schemas, tables, data, indexes, constraints and other
+          # objects normally. This validates the dump without pretending the
+          # managed extension itself can be recreated in vanilla PostgreSQL.
+          grep -E ' (EXTENSION - pg_session_jwt|COMMENT - EXTENSION pg_session_jwt)$' \
+            "$toc_list" > "$RUNNER_TEMP/neon-managed-extension-entries.txt"
+          grep -Ev ' (EXTENSION - pg_session_jwt|COMMENT - EXTENSION pg_session_jwt)$' \
+            "$toc_list" > "$restore_list"
+          grep -q "TABLE DATA" "$restore_list"
+          if grep -Eq ' (EXTENSION - pg_session_jwt|COMMENT - EXTENSION pg_session_jwt)$' "$restore_list"; then
+            echo "::error::Neon-managed pg_session_jwt entries were not excluded from the restore list."
+            exit 1
+          fi
+          echo "Excluded Neon-managed pg_session_jwt extension metadata from vanilla PostgreSQL restore test:"
+          cat "$RUNNER_TEMP/neon-managed-extension-entries.txt"
+
+          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
+            createdb --host=127.0.0.1 --username="$PGUSER" ai_council_restore_test
+          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" -v "$RUNNER_TEMP:/backup" postgres:17 \
+            pg_restore --exit-on-error --use-list="/backup/$(basename "$restore_list")" \
+            --no-owner --no-acl --host=127.0.0.1 --username="$PGUSER" \
+            --dbname=ai_council_restore_test "/backup/$(basename "$archive")"
+          restored_tables="$(docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
+            psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test \
+            --tuples-only --no-align --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")"
+          test "$restored_tables" -gt 0
+          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 17 test database ($restored_tables tables). Neon-managed pg_session_jwt extension metadata was intentionally excluded."
       - name: Upload verified encrypted backup
         uses: actions/upload-artifact@v4
         with:
