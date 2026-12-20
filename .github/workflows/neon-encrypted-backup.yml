@@ -122,6 +122,11 @@ jobs:
 
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
             createdb --host=127.0.0.1 --username="$PGUSER" ai_council_restore_test
+          # Policies in Neon dumps may target platform/auth roles absent from
+          # vanilla PostgreSQL. Recreate role names in this disposable test DB.
+          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
+            psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test \
+            --set=ON_ERROR_STOP=1 --command="DO \$\$ DECLARE role_name text; BEGIN FOREACH role_name IN ARRAY ARRAY['anon','anonymous','authenticated','service_role','authenticator','neon_auth','neon_extension_manager','neon_service','neon_superuser','token_roles','ai_council_app'] LOOP IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = role_name) THEN EXECUTE format('CREATE ROLE %I', role_name); END IF; END LOOP; END \$\$;"
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" -v "$RUNNER_TEMP:/backup" postgres:17 \
             pg_restore --exit-on-error --use-list="/backup/$(basename "$restore_list")" \
             --no-owner --no-acl --host=127.0.0.1 --username="$PGUSER" \
