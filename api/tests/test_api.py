@@ -1,4 +1,5 @@
 import json
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,7 +27,7 @@ def authenticated_test_dependencies(monkeypatch):
         async def create(self, *, data_api_url, authorization, user_id, action, tool_id, target, parameters, estimated_cost="unknown"):
             NeonApprovalStore()._validate(action=action, tool_id=tool_id, target=target, parameters=parameters)
             token = secrets.token_urlsafe(32)
-            approval_id = "approval-" + str(len(self.records) + 1)
+            approval_id = str(uuid.UUID(int=len(self.records) + 1))
             now = datetime.now(timezone.utc)
             record = {
                 "approval_id": approval_id, "action": action, "tool_id": tool_id,
@@ -767,3 +768,49 @@ def test_search_intent_detection():
     assert main.should_search_web("Search the web for the new Gemini release")
     assert not main.should_search_web("Write a short fantasy story about a dragon")
     assert not main.should_search_web("Hello everyone")
+
+
+def test_build_search_query_keeps_short_prompts_and_bounds_long_ones():
+    assert main.build_search_query("  latest   bitcoin\nprice ") == "latest bitcoin price"
+    long_prompt = "current " + ("word " * 400)
+    query = main.build_search_query(long_prompt)
+    assert 0 < len(query) <= 300
+    assert query.startswith("current word")
+    assert not query.endswith(" ")
+    # A single unbroken token is hard-cut rather than rejected.
+    assert len(main.build_search_query("x" * 5000)) == 300
+
+
+def test_long_prompt_with_search_trigger_still_reaches_the_council(monkeypatch):
+    monkeypatch.setattr(main, "configured_providers", lambda: [
+        {"id": "alpha", "name": "Alpha", "model": "alpha-v1", "base_url": "https://x.test", "api_key": "k", "fallback_models": []}
+    ])
+    queries = []
+
+    async def fake_search(query, limit=5):
+        queries.append(query)
+        if len(query) > 300:
+            raise ValueError("Search query must contain 1\u2013300 characters.")
+        return [{"title": "T", "url": "https://example.com/a", "snippet": "S"}]
+
+    async def fake_council(**kwargs):
+        yield {"type": "session_finished"}
+
+    monkeypatch.setattr(main, "search_web", fake_search)
+    monkeypatch.setattr(main, "run_council", fake_council)
+    prompt = ("Please think carefully about our long term plan. " * 10) + "What is the current best approach?"
+    assert len(prompt) > 300
+    response = TestClient(main.app).post("/api/v1/council", json={"prompt": prompt})
+    assert response.status_code == 200
+    assert queries and len(queries[0]) <= 300
+
+
+def test_non_uuid_approval_ids_are_rejected_before_storage_is_called():
+    client = TestClient(main.app)
+    verify = client.post("/api/v1/approvals/not-a-uuid/verify", json={"approval_token": "a" * 40})
+    decide = client.post(
+        "/api/v1/approvals/not-a-uuid/decision",
+        json={"approval_token": "a" * 40, "decision": "approved"},
+    )
+    assert verify.status_code == 422
+    assert decide.status_code == 422

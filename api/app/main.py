@@ -313,6 +313,25 @@ _WEB_SEARCH_TERMS = (
 )
 
 
+_MAX_SEARCH_QUERY_CHARS = 300
+
+
+def build_search_query(prompt: str) -> str:
+    """Bound a prompt to the search provider's query limit.
+
+    Prompts may be up to 12,000 characters, but search_web() rejects queries
+    over 300. Sending the raw prompt made every long prompt that contained a
+    search trigger word fail with a 502 before any model was called.
+    """
+    collapsed = " ".join(prompt.split())
+    if len(collapsed) <= _MAX_SEARCH_QUERY_CHARS:
+        return collapsed
+    cut = collapsed[:_MAX_SEARCH_QUERY_CHARS]
+    # Prefer ending on a word boundary so the query is not a clipped word.
+    boundary = cut.rfind(" ")
+    return (cut[:boundary] if boundary >= _MAX_SEARCH_QUERY_CHARS // 2 else cut).rstrip()
+
+
 def should_search_web(prompt: str, manual_search: bool = False) -> bool:
     """Use live search for explicit requests and prompts needing fresh/external facts."""
     if manual_search:
@@ -798,13 +817,13 @@ async def create_approval(request: ApprovalCreateRequest, http_request: Request,
 
 
 @app.post("/api/v1/approvals/{approval_id}/verify")
-async def get_approval(approval_id: str, request: ApprovalTokenRequest, http_request: Request, _: None = Depends(require_gateway), user: dict = Depends(require_user)):
+async def get_approval(approval_id: UUID, request: ApprovalTokenRequest, http_request: Request, _: None = Depends(require_gateway), user: dict = Depends(require_user)):
     await enforce_shared_rate_limit(http_request, scope="approval-read", per_minute=20, per_hour=100, identity=user["sub"])
     try:
         return await approval_store.get(
             data_api_url=approval_data_api_url(),
             authorization=http_request.headers.get("authorization", ""),
-            approval_id=approval_id, token=request.approval_token, user_id=user["sub"],
+            approval_id=str(approval_id), token=request.approval_token, user_id=user["sub"],
         )
     except ApprovalError as exc:
         raise HTTPException(status_code=404, detail="Approval not found or invalid approval token.") from exc
@@ -813,13 +832,13 @@ async def get_approval(approval_id: str, request: ApprovalTokenRequest, http_req
 
 
 @app.post("/api/v1/approvals/{approval_id}/decision")
-async def decide_approval(approval_id: str, request: ApprovalDecisionRequest, http_request: Request, _: None = Depends(require_gateway), user: dict = Depends(require_user)):
+async def decide_approval(approval_id: UUID, request: ApprovalDecisionRequest, http_request: Request, _: None = Depends(require_gateway), user: dict = Depends(require_user)):
     await enforce_shared_rate_limit(http_request, scope="approval-decision", per_minute=10, per_hour=40, identity=user["sub"])
     try:
         return await approval_store.decide(
             data_api_url=approval_data_api_url(),
             authorization=http_request.headers.get("authorization", ""),
-            approval_id=approval_id, token=request.approval_token,
+            approval_id=str(approval_id), token=request.approval_token,
             decision=request.decision, user_id=user["sub"],
         )
     except ApprovalError as exc:
@@ -907,7 +926,7 @@ async def council(request: CouncilRequest, http_request: Request, _: None = Depe
     search_results = []
     if should_search_web(request.prompt, request.manual_search):
         try:
-            search_results = await search_web(request.prompt, limit=5)
+            search_results = await search_web(build_search_query(request.prompt), limit=5)
         except (httpx.HTTPError, ValueError):
             raise HTTPException(status_code=502, detail="Web search is temporarily unavailable. Try again shortly.")
         if not search_results:
