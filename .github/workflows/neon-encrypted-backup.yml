@@ -127,15 +127,31 @@ jobs:
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
             psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test \
             --set=ON_ERROR_STOP=1 --command="DO \$\$ DECLARE role_name text; BEGIN FOREACH role_name IN ARRAY ARRAY['anon','anonymous','authenticated','service_role','authenticator','neon_auth','neon_extension_manager','neon_service','neon_superuser','token_roles','ai_council_app'] LOOP IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = role_name) THEN EXECUTE format('CREATE ROLE %I', role_name); END IF; END LOOP; END \$\$;"
+          # Neon-managed Auth provides auth.user_id(). A stock PostgreSQL
+          # restore runner does not have that schema/function, but policies
+          # in the dump depend on the function existing while they are created.
+          # Install a deliberately inert, test-only compatibility stub. It
+          # returns NULL and cannot authenticate anyone or grant row access.
+          docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
+            psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test \
+            --set=ON_ERROR_STOP=1 --command="CREATE SCHEMA IF NOT EXISTS auth; CREATE OR REPLACE FUNCTION auth.user_id() RETURNS uuid LANGUAGE sql STABLE PARALLEL SAFE SET search_path = '' AS \$\$ SELECT NULL::uuid \$\$; GRANT USAGE ON SCHEMA auth TO authenticated; GRANT EXECUTE ON FUNCTION auth.user_id() TO authenticated;"
           docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" -v "$RUNNER_TEMP:/backup" postgres:17 \
             pg_restore --exit-on-error --use-list="/backup/$(basename "$restore_list")" \
             --no-owner --no-acl --host=127.0.0.1 --username="$PGUSER" \
             --dbname=ai_council_restore_test "/backup/$(basename "$archive")"
-          restored_tables="$(docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
+          restored_app_tables="$(docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
             psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test \
-            --tuples-only --no-align --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")"
-          test "$restored_tables" -gt 0
-          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 17 test database ($restored_tables tables). Neon-managed pg_session_jwt extension metadata was intentionally excluded."
+            --tuples-only --no-align --command="SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public' AND tablename IN ('github_connections','github_oauth_states','action_approvals','integration_audit_log','council_sessions')")"
+          test "$restored_app_tables" -eq 5
+          rls_tables="$(docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
+            psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test \
+            --tuples-only --no-align --command="SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('github_connections','github_oauth_states','action_approvals','integration_audit_log','council_sessions') AND c.relrowsecurity")"
+          test "$rls_tables" -eq 5
+          auth_function="$(docker run --rm --network host -e PGPASSWORD="$PGPASSWORD" postgres:17 \
+            psql --host=127.0.0.1 --username="$PGUSER" --dbname=ai_council_restore_test \
+            --tuples-only --no-align --command="SELECT count(*) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'auth' AND p.proname = 'user_id'")"
+          test "$auth_function" -eq 1
+          echo "Encrypted backup decrypted and restored into an isolated PostgreSQL 17 test database. Verified all five expected public application tables have RLS enabled. Neon auth.user_id() was supplied as an inert test-only stub; Neon-managed pg_session_jwt extension metadata was intentionally excluded."
       - name: Upload verified encrypted backup
         uses: actions/upload-artifact@v4
         with:

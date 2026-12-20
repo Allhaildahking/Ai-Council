@@ -49,7 +49,7 @@ age-keygen -y backup-age-key.txt
    - uploads the encrypted dump and checksum as a 30-day artifact.
 4. Download the artifact and keep it in an additional secure location if longer retention is required.
 
-The workflow intentionally uses PostgreSQL 17 tooling because the production Neon server is PostgreSQL 17. It never writes to the production database during restore verification.
+The workflow intentionally uses PostgreSQL 17 tooling because the production Neon server is PostgreSQL 17. It never writes to the production database during restore verification. The disposable restore database is bootstrapped with the Neon role names and an inert test-only `auth.user_id()` function returning NULL, allowing RLS policy definitions to be restored without simulating authentication. The test excludes only Neon-managed `pg_session_jwt` extension metadata, which stock PostgreSQL cannot recreate. It then asserts that all five expected public application tables are present and have RLS enabled. This verifies the logical database restore, not Neon platform service portability.
 
 ## Recovery procedure
 
