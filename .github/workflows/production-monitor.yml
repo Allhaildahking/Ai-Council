@@ -25,9 +25,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          api_health_status="$(curl -sS -o "$RUNNER_TEMP/api-health.json" -w '%{http_code}' --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors --retry-delay 2 https://ai-council-api-rqsy.onrender.com/health || true)"
-          api_ready_status="$(curl -sS -o "$RUNNER_TEMP/api-ready.json" -w '%{http_code}' --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors --retry-delay 2 https://ai-council-api-rqsy.onrender.com/health/ready || true)"
-          web_auth_status="$(curl -sS -o "$RUNNER_TEMP/web-auth.html" -w '%{http_code}' --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors --retry-delay 2 https://ai-council-web-a46k.onrender.com/auth || true)"
+          api_health_status="$(curl --fail-with-body -sS -o "$RUNNER_TEMP/api-health.json" -w '%{http_code}' --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors --retry-delay 2 https://ai-council-api-rqsy.onrender.com/health || true)"
+          api_ready_status="$(curl --fail-with-body -sS -o "$RUNNER_TEMP/api-ready.json" -w '%{http_code}' --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors --retry-delay 2 https://ai-council-api-rqsy.onrender.com/health/ready || true)"
+          web_auth_status="$(curl --fail-with-body -sS -o "$RUNNER_TEMP/web-auth.html" -w '%{http_code}' --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors --retry-delay 2 https://ai-council-web-a46k.onrender.com/auth || true)"
 
           summary="api_health=${api_health_status:-000}; api_ready=${api_ready_status:-000}; web_auth=${web_auth_status:-000}"
           echo "summary=$summary" >> "$GITHUB_OUTPUT"
@@ -69,7 +69,8 @@ jobs:
           PROBE_SUMMARY: ${{ steps.probe.outputs.summary }}
         with:
           script: |
-            const failed = "${{ steps.probe.outcome }}" === "failure";
+            const probeOutcome = "${{ steps.probe.outcome }}";
+            const failed = probeOutcome !== "success";
             const title = "[Production Monitor] Availability check failed";
             const summary = process.env.PROBE_SUMMARY || "Probe did not produce a status summary.";
             const runUrl = context.serverUrl + "/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId;
