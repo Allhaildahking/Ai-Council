@@ -27,9 +27,15 @@ async def _lookup_user_id(data_api_url: str, authorization: str) -> str:
                 "Accept": "application/json",
             },
         )
-    if response.status_code in (401, 403):
-        logger.warning("neon_auth_rejected upstream_status=%s", response.status_code)
-        raise HTTPException(status_code=401, detail="Invalid or expired Neon session.")
+    if response.status_code == 401:
+        logger.warning("neon_auth_rejected upstream_status=401")
+        raise HTTPException(status_code=401, detail="Your Neon session is invalid or expired. Please sign in again.")
+    if response.status_code == 403:
+        logger.warning("neon_auth_forbidden upstream_status=403")
+        raise HTTPException(
+            status_code=403,
+            detail="Neon denied database access for this session token. Your sign-in has been preserved; please try again later.",
+        )
     if response.status_code != 200:
         logger.warning("neon_auth_unavailable upstream_status=%s", response.status_code)
         raise HTTPException(status_code=503, detail="Unable to verify Neon session right now.")
