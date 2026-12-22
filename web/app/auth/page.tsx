@@ -7,6 +7,26 @@ import { authClient } from "../../lib/auth/client";
 import "./auth.css";
 
 type Mode = "sign-in" | "sign-up" | "verify" | "forgot" | "reset";
+
+function assertNoAuthError(result: unknown, fallback: string): void {
+  if (!result || typeof result !== "object" || !("error" in result)) return;
+  const authError = (result as { error?: unknown }).error;
+  if (!authError) return;
+  if (authError instanceof Error) throw authError;
+  if (typeof authError === "string") throw new Error(authError);
+  if (typeof authError === "object" && authError !== null && "message" in authError) {
+    const message = (authError as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) throw new Error(message);
+  }
+  throw new Error(fallback);
+}
+
+async function hasActiveSession(): Promise<boolean> {
+  const result = await authClient.getSession();
+  assertNoAuthError(result, "Unable to confirm your sign-in. Please try again.");
+  const data = (result as { data?: { session?: unknown; user?: unknown } | null }).data;
+  return Boolean(data?.session && data.user);
+}
 const labels: Record<Mode, string> = {
   "sign-in": "Enter AI Council", "sign-up": "Create your account", verify: "Verify email",
   forgot: "Send reset code", reset: "Save new password",
@@ -54,10 +74,12 @@ export default function AuthPage() {
     try {
       const cleanEmail = email.trim().toLowerCase();
       if (mode === "verify") {
-        await authClient.emailOtp.sendVerificationOtp({ email: cleanEmail, type: "email-verification" });
+        const result = await authClient.emailOtp.sendVerificationOtp({ email: cleanEmail, type: "email-verification" });
+        assertNoAuthError(result, "Unable to send a new verification code.");
         setNotice("A new verification code has been sent.");
       } else if (mode === "reset") {
-        await authClient.forgetPassword.emailOtp({ email: cleanEmail });
+        const result = await authClient.forgetPassword.emailOtp({ email: cleanEmail });
+        assertNoAuthError(result, "Unable to send a password reset code.");
         setNotice("A new reset code has been sent if the account exists.");
       }
     } catch (caught) {
@@ -73,21 +95,35 @@ export default function AuthPage() {
     const cleanEmail = email.trim().toLowerCase();
     try {
       if (mode === "sign-in") {
-        await authClient.signIn.email({ email: cleanEmail, password });
+        const result = await authClient.signIn.email({ email: cleanEmail, password });
+        assertNoAuthError(result, "Sign-in failed. Check your details and try again.");
+        if (!(await hasActiveSession())) {
+          throw new Error("Sign-in completed without creating an active session. Please try again.");
+        }
         router.replace("/"); router.refresh();
       } else if (mode === "sign-up") {
-        await authClient.signUp.email({ email: cleanEmail, name: name.trim(), password });
+        const result = await authClient.signUp.email({ email: cleanEmail, name: name.trim(), password });
+        assertNoAuthError(result, "Account creation failed. Please try again.");
         setNotice("Check your inbox for the verification code.");
         setMode("verify");
       } else if (mode === "verify") {
-        await authClient.emailOtp.verifyEmail({ email: cleanEmail, otp: otp.trim() });
-        router.replace("/"); router.refresh();
+        const result = await authClient.emailOtp.verifyEmail({ email: cleanEmail, otp: otp.trim() });
+        assertNoAuthError(result, "Email verification failed. Check the code and try again.");
+        if (await hasActiveSession()) {
+          router.replace("/"); router.refresh();
+        } else {
+          setMode("sign-in");
+          setPassword("");
+          setNotice("Your email is verified. Sign in to continue.");
+        }
       } else if (mode === "forgot") {
-        await authClient.forgetPassword.emailOtp({ email: cleanEmail });
+        const result = await authClient.forgetPassword.emailOtp({ email: cleanEmail });
+        assertNoAuthError(result, "Unable to request a password reset.");
         setNotice("If the account exists, a reset code has been sent.");
         setMode("reset");
       } else {
-        await authClient.emailOtp.resetPassword({ email: cleanEmail, otp: otp.trim(), password });
+        const result = await authClient.emailOtp.resetPassword({ email: cleanEmail, otp: otp.trim(), password });
+        assertNoAuthError(result, "Password reset failed. Check the code and try again.");
         setNotice("Password reset. Sign in with your new password.");
         setMode("sign-in");
       }
