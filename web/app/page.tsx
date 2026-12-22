@@ -239,7 +239,7 @@ export default function Home() {
       setSessions(previous=>[entry,...previous.filter(item=>item.id!==result.id&&item.id!==existingId)].slice(0,30));
     })().catch(error=>{
       const message=error instanceof Error?error.message:"Unable to save this conversation.";
-      if(/invalid or expired neon session|session expired|sign in again/i.test(message)){
+      if(/invalid or expired neon session|session expired|sign in again|neon denied database access/i.test(message)){
         const localId=existingId?.startsWith("local-")?existingId:`local-${Date.now()}`;
         const prior=sessions.find(item=>item.id===existingId);
         const localEntry:SavedSession={
@@ -256,7 +256,9 @@ export default function Home() {
         setCurrentSessionId(localId);
         setSessionVersion(null);
         setSessions(previous=>[localEntry,...previous.filter(item=>item.id!==localId)].slice(0,30));
-        setError("Your sign-in expired. This conversation is saved on this device. Sign in to sync it to your account.");
+        setError(/neon denied database access/i.test(message)
+          ?"Neon denied database access. This conversation is saved on this device; account sync can be retried later."
+          :"Your sign-in expired. This conversation is saved on this device. Sign in to sync it to your account.");
       }else{
         setError(message);
       }
