@@ -66,3 +66,21 @@ def test_neon_auth_lookup_rejects_non_https_data_api(monkeypatch):
         headers={"Authorization": "Bearer token"},
     )
     assert response.status_code == 503
+
+
+def test_neon_auth_me_preserves_forbidden_database_access(monkeypatch):
+    monkeypatch.setenv("NEON_DATA_API_URL", "https://data.example.test/project/rest/v1")
+
+    async def deny_access(_url, _authorization):
+        raise HTTPException(
+            status_code=403,
+            detail="Neon denied database access for this session token.",
+        )
+
+    monkeypatch.setattr(auth, "_lookup_user_id", deny_access)
+    response = TestClient(main.app).get(
+        "/api/v1/auth/me",
+        headers={"Authorization": "Bearer signed-neon-token"},
+    )
+    assert response.status_code == 403
+    assert "denied database access" in response.json()["detail"].lower()
